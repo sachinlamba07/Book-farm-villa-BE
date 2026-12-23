@@ -27,12 +27,13 @@ public record PropertyV2Response(
                 List<PropertyImageResponse> images,
                 Double averageRating,
                 Instant createdAt,
-                Instant modifiedAt) {
+                Instant modifiedAt,
+                EffectiveFlashSaleResponse flashSale) {
         /** Copy safe for anonymous visitors: no owner phone, no real property name. */
         public PropertyV2Response publicView() {
                 return new PropertyV2Response(
                                 id, slug, title, null, description, type, address, city, latitude, longitude,
                                 startingPrice, endingPrice, capacity, null, status, amenities, images,
-                                averageRating, createdAt, modifiedAt);
+                                averageRating, createdAt, modifiedAt, flashSale);
         }
 }

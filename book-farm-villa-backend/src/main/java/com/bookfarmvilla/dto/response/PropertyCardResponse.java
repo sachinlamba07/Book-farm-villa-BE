@@ -21,6 +21,7 @@ public record PropertyCardResponse(
         BigDecimal endingPrice,
         Double averageRating,
         Long reviewCount,
-        List<String> imageUrls
+        List<String> imageUrls,
+        EffectiveFlashSaleResponse flashSale
 ) {
 }

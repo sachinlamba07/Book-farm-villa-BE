@@ -443,7 +443,7 @@ public class AiPropertySearchService {
                 p.getId(), p.getSlug(), p.getTitle(), p.getDescription(), p.getType(), p.getAddress(), p.getCity(),
                 p.getLatitude(), p.getLongitude(), p.getStartingPrice(), p.getEndingPrice(),
                 p.getCapacity(), null, p.getStatus(), amenities,
-                images, rating, p.getCreatedAt(), p.getModifiedAt());
+                images, rating, p.getCreatedAt(), p.getModifiedAt(), null);
     }
 
     @Transactional(readOnly = true)

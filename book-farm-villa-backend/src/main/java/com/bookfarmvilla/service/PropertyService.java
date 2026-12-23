@@ -37,14 +37,16 @@ public class PropertyService {
 
     private final PropertyRepository propertyRepository;
     private final AmenityRepository amenityRepository;
+    private final FlashSaleService flashSaleService;
 
-    public PropertyService(PropertyRepository propertyRepository, AmenityRepository amenityRepository) {
+    public PropertyService(PropertyRepository propertyRepository, AmenityRepository amenityRepository,
+                           FlashSaleService flashSaleService) {
         this.propertyRepository = propertyRepository;
         this.amenityRepository = amenityRepository;
+        this.flashSaleService = flashSaleService;
     }
 
     @Transactional(readOnly = true)
-    @Cacheable(cacheNames = "propertySearch", key = "T(java.util.Objects).toString(#city, '') + '|' + T(java.util.Objects).toString(#type, '') + '|' + T(java.util.Objects).toString(#status, '') + '|' + T(java.util.Objects).toString(#minCapacity, '') + '|' + T(java.util.Objects).toString(#keyword, '') + '|' + #pageable.toString()")
     public PageResponse<PropertyResponse> search(
             String city, PropertyType type, ListingStatus status, Integer minCapacity, String keyword,
             Pageable pageable) {
@@ -61,7 +63,6 @@ public class PropertyService {
     }
 
     @Transactional(readOnly = true)
-    @Cacheable(cacheNames = "propertyV2Search", key = "T(java.util.Objects).toString(#city, '') + '|' + T(java.util.Objects).toString(#type, '') + '|' + T(java.util.Objects).toString(#status, '') + '|' + T(java.util.Objects).toString(#minCapacity, '') + '|' + T(java.util.Objects).toString(#keyword, '') + '|' + #pageable.toString()")
     public PageResponse<PropertyV2Response> searchV2(
             String city, PropertyType type, ListingStatus status, Integer minCapacity, String keyword,
             Pageable pageable) {
@@ -78,14 +79,12 @@ public class PropertyService {
     }
 
     @Transactional(readOnly = true)
-    @Cacheable(cacheNames = "propertyDetails", key = "#id")
     public PropertyResponse findById(String id) {
         Property property = getOrThrow(id);
         return toResponse(property);
     }
 
     @Transactional(readOnly = true)
-    @Cacheable(cacheNames = "propertyV2Details", key = "#id")
     public PropertyV2Response findByIdV2(String id) {
         Property property = getOrThrow(id);
         return toV2Response(property);
@@ -220,7 +219,10 @@ public class PropertyService {
                 p.getId(), p.getSlug(), p.getTitle(), p.getDescription(), p.getType(), p.getAddress(), p.getCity(),
                 p.getLatitude(), p.getLongitude(), p.getStartingPrice(), p.getEndingPrice(),
                 p.getCapacity(), p.getContactPhone(), p.getStatus(),
-                amenityNames, images, avgRating, p.getCreatedAt(), p.getModifiedAt());
+                amenityNames, images, avgRating, p.getCreatedAt(), p.getModifiedAt(),
+                flashSaleService == null
+                        ? null
+                        : flashSaleService.resolveEffectiveSale(p.getId(), p.getStartingPrice()));
     }
 
     private PropertyV2Response toV2Response(Property property) {
@@ -231,6 +233,6 @@ public class PropertyService {
                 response.type(), response.address(), response.city(), response.latitude(), response.longitude(),
                 response.startingPrice(), response.endingPrice(), response.capacity(), response.contactPhone(),
                 response.status(), response.amenities(), response.images(), response.averageRating(),
-                response.createdAt(), response.modifiedAt());
+                response.createdAt(), response.modifiedAt(), response.flashSale());
     }
 }

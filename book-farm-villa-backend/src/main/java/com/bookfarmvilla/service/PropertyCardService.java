@@ -34,19 +34,21 @@ public class PropertyCardService {
     private final PropertyCardQueryRepository propertyCardQueryRepository;
     private final PropertyRepository propertyRepository;
     private final PropertyImageRepository propertyImageRepository;
+    private final FlashSaleService flashSaleService;
 
     public PropertyCardService(
             PropertyCardQueryRepository propertyCardQueryRepository,
             PropertyRepository propertyRepository,
-            PropertyImageRepository propertyImageRepository
+            PropertyImageRepository propertyImageRepository,
+            FlashSaleService flashSaleService
     ) {
         this.propertyCardQueryRepository = propertyCardQueryRepository;
         this.propertyRepository = propertyRepository;
         this.propertyImageRepository = propertyImageRepository;
+        this.flashSaleService = flashSaleService;
     }
 
     @Transactional(readOnly = true)
-    @Cacheable(cacheNames = "propertyCards", key = "T(java.util.Objects).toString(#types, '') + '|' + T(java.util.Objects).toString(#city, '') + '|' + T(java.util.Objects).toString(#keyword, '') + '|' + T(java.util.Objects).toString(#minCapacity, '') + '|' + T(java.util.Objects).toString(#maxCapacity, '') + '|' + #pageable.toString()")
     public PageResponse<PropertyCardResponse> findCards(
             Set<PropertyType> types,
             String city,
@@ -113,7 +115,10 @@ public class PropertyCardService {
                 property.id(), property.slug(), property.title(), property.type(),
                 property.latitude(), property.longitude(), property.city(), property.address(),
                 property.capacity(), amenities, property.startingPrice(), property.endingPrice(),
-                averageRating, reviewCount, imageUrls
+                averageRating, reviewCount, imageUrls,
+                flashSaleService == null
+                        ? null
+                        : flashSaleService.resolveEffectiveSale(property.id(), property.startingPrice())
         );
     }
 }
