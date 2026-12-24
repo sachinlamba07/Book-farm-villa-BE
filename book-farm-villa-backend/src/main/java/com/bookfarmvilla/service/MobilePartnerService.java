@@ -1,6 +1,9 @@
 package com.bookfarmvilla.service;
 
+import com.bookfarmvilla.dto.request.LinkPropertyOwnerRequest;
 import com.bookfarmvilla.dto.request.MobilePartnerPropertyRequest;
+import com.bookfarmvilla.dto.request.PartnerPropertyPriceRequest;
+import com.bookfarmvilla.dto.response.AdminPropertyOwnerResponse;
 import com.bookfarmvilla.dto.request.PropertyRequest;
 import com.bookfarmvilla.dto.response.MobilePartnerBookingResponse;
 import com.bookfarmvilla.dto.response.MobilePartnerPropertyResponse;
@@ -10,6 +13,7 @@ import com.bookfarmvilla.entity.Property;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
+import com.bookfarmvilla.entity.enums.Role;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.BookingRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
@@ -17,10 +21,14 @@ import com.bookfarmvilla.repository.UserRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -42,15 +50,18 @@ public class MobilePartnerService {
     private final BookingRepository bookingRepository;
     private final UserRepository userRepository;
     private final PropertyService propertyService;
+    private final PasswordEncoder passwordEncoder;
 
     public MobilePartnerService(PropertyRepository propertyRepository,
                                 BookingRepository bookingRepository,
                                 UserRepository userRepository,
-                                PropertyService propertyService) {
+                                PropertyService propertyService,
+                                PasswordEncoder passwordEncoder) {
         this.propertyRepository = propertyRepository;
         this.bookingRepository = bookingRepository;
         this.userRepository = userRepository;
         this.propertyService = propertyService;
+        this.passwordEncoder = passwordEncoder;
     }
 
     /**
@@ -71,6 +82,7 @@ public class MobilePartnerService {
         Property property = propertyRepository.findById(created.id())
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", created.id()));
         property.setOwnerUser(owner);
+        property.setWeekendPrice(normalizeWeekendPrice(request.weekendPrice()));
         return toPropertyResponse(propertyRepository.save(property));
     }
 
@@ -90,7 +102,83 @@ public class MobilePartnerService {
         propertyService.update(propertyId, toPropertyRequest(property.getTitle(), status, request));
         Property saved = propertyRepository.findById(propertyId)
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", propertyId));
-        return toPropertyResponse(saved);
+        saved.setWeekendPrice(normalizeWeekendPrice(request.weekendPrice()));
+        return toPropertyResponse(propertyRepository.save(saved));
+    }
+
+    /**
+     * Partner changes only the price of their own property (weekday +
+     * optional weekend). Nothing else on the property is touched, so an
+     * old website listing keeps its photos, description and amenities.
+     * Another partner's property is treated as not found.
+     */
+    @Transactional
+    @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards",
+            "propertyDetails", "propertyDetailSummaries", "propertyV2Details", "propertyCities" },
+            allEntries = true)
+    public MobilePartnerPropertyResponse updateOwnPropertyPrice(String userId, String propertyId,
+                                                                PartnerPropertyPriceRequest request) {
+        Property property = propertyRepository.findById(propertyId)
+                .filter(p -> p.getOwnerUser() != null && userId.equals(p.getOwnerUser().getId()))
+                .orElseThrow(() -> ResourceNotFoundException.of("Property", propertyId));
+        property.setStartingPrice(request.price());
+        property.setEndingPrice(request.price());
+        property.setWeekendPrice(normalizeWeekendPrice(request.weekendPrice()));
+        return toPropertyResponse(propertyRepository.save(property));
+    }
+
+    /**
+     * Admin links an existing property to a partner login by mobile
+     * number (owner_user_id backfill for old website listings). After
+     * linking, the partner sees the property in Partner Mode and can
+     * update its calendar and price. If the number has never logged in,
+     * a placeholder user is created the same way mobile OTP signup does,
+     * so the partner's first OTP login with that number picks it up.
+     * Re-linking to a different number simply moves the property.
+     */
+    @Transactional
+    public AdminPropertyOwnerResponse linkPropertyOwner(String propertyId, LinkPropertyOwnerRequest request) {
+        Property property = propertyRepository.findById(propertyId)
+                .orElseThrow(() -> ResourceNotFoundException.of("Property", propertyId));
+        String phone = MobileAuthService.normalizePhone(request.partnerMobile());
+        User owner = userRepository.findByPhone(phone).orElseGet(() -> {
+            User user = new User();
+            user.setName(request.partnerName() == null || request.partnerName().isBlank()
+                    ? "Partner" : request.partnerName().trim());
+            user.setEmail(phone + "@mobile.bookfarmvilla.local");
+            user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
+            user.setPhone(phone);
+            user.setRole(Role.GUEST);
+            return userRepository.save(user);
+        });
+        property.setOwnerUser(owner);
+        return toAdminOwnerResponse(propertyRepository.save(property));
+    }
+
+    /** Admin: properties not yet linked to any partner login. */
+    @Transactional(readOnly = true)
+    public PageResponse<AdminPropertyOwnerResponse> listUnassignedProperties(Pageable pageable) {
+        Page<Property> page = propertyRepository.findByOwnerUserIsNullOrderByCreatedAtDesc(unsorted(pageable));
+        return PageResponse.from(page.map(this::toAdminOwnerResponse));
+    }
+
+    private AdminPropertyOwnerResponse toAdminOwnerResponse(Property property) {
+        User owner = property.getOwnerUser();
+        return new AdminPropertyOwnerResponse(
+                property.getId(),
+                property.getTitle(),
+                property.getCity(),
+                property.getStatus(),
+                property.getStartingPrice(),
+                property.getWeekendPrice(),
+                owner != null ? owner.getId() : null,
+                owner != null ? owner.getName() : null,
+                owner != null ? owner.getPhone() : null);
+    }
+
+    /** Weekend price null/zero means "same as weekday price". */
+    private BigDecimal normalizeWeekendPrice(BigDecimal weekendPrice) {
+        return weekendPrice == null || weekendPrice.signum() <= 0 ? null : weekendPrice;
     }
 
     private PropertyRequest toPropertyRequest(String title, ListingStatus status,
@@ -147,6 +235,7 @@ public class MobilePartnerService {
                 property.getAddress(),
                 property.getStartingPrice(),
                 property.getEndingPrice(),
+                property.getWeekendPrice(),
                 property.getCapacity(),
                 property.getContactPhone(),
                 property.getStatus(),

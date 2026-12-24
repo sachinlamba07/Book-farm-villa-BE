@@ -1,6 +1,7 @@
 package com.bookfarmvilla.controller;
 
 import com.bookfarmvilla.dto.request.MobilePartnerPropertyRequest;
+import com.bookfarmvilla.dto.request.PartnerPropertyPriceRequest;
 import com.bookfarmvilla.dto.response.MobilePartnerBookingResponse;
 import com.bookfarmvilla.dto.response.UploadSignatureResponse;
 import com.bookfarmvilla.service.CloudinaryUploadService;
@@ -16,6 +17,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -60,6 +62,16 @@ public class MobilePartnerController {
             @Valid @RequestBody MobilePartnerPropertyRequest request) {
         return ResponseEntity.ok(
                 mobilePartnerService.updateOwnProperty(authentication.getName(), id, request));
+    }
+
+    /** Partner changes only the price (weekday + weekend) of their own property. */
+    @PatchMapping("/properties/{id}/price")
+    public ResponseEntity<MobilePartnerPropertyResponse> updateOwnPropertyPrice(
+            Authentication authentication,
+            @PathVariable String id,
+            @Valid @RequestBody PartnerPropertyPriceRequest request) {
+        return ResponseEntity.ok(
+                mobilePartnerService.updateOwnPropertyPrice(authentication.getName(), id, request));
     }
 
     /** Signed Cloudinary upload for partner property photos (image/video). */

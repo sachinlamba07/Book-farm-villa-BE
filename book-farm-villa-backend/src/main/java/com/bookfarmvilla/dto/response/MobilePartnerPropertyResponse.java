@@ -19,6 +19,7 @@ public record MobilePartnerPropertyResponse(
         String address,
         BigDecimal startingPrice,
         BigDecimal endingPrice,
+        BigDecimal weekendPrice,
         Integer capacity,
         String contactPhone,
         ListingStatus status,

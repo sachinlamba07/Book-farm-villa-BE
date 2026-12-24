@@ -10,7 +10,9 @@ import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
 import com.bookfarmvilla.repository.BookingRepository;
+import com.bookfarmvilla.dto.request.LinkPropertyOwnerRequest;
 import com.bookfarmvilla.dto.request.MobilePartnerPropertyRequest;
+import com.bookfarmvilla.dto.request.PartnerPropertyPriceRequest;
 import com.bookfarmvilla.dto.request.PropertyRequest;
 import com.bookfarmvilla.dto.response.PropertyResponse;
 import com.bookfarmvilla.entity.User;
@@ -60,6 +62,9 @@ class MobilePartnerServiceTest {
 
     @Mock
     private PropertyService propertyService;
+
+    @Mock
+    private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     @InjectMocks
     private MobilePartnerService service;
@@ -193,10 +198,58 @@ class MobilePartnerServiceTest {
         verify(propertyService, never()).update(anyString(), any(PropertyRequest.class));
     }
 
+    @Test
+    void partnerChangesOwnPropertyPriceAndWeekendPrice() {
+        Property own = property();
+        User owner = new User();
+        owner.setId(PARTNER_ID);
+        own.setOwnerUser(owner);
+        when(propertyRepository.findById("property-1")).thenReturn(Optional.of(own));
+        when(propertyRepository.save(any(Property.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var response = service.updateOwnPropertyPrice(PARTNER_ID, "property-1",
+                new PartnerPropertyPriceRequest(BigDecimal.valueOf(9000), BigDecimal.valueOf(12000)));
+
+        assertEquals(BigDecimal.valueOf(9000), response.startingPrice());
+        assertEquals(BigDecimal.valueOf(12000), response.weekendPrice());
+    }
+
+    @Test
+    void partnerCannotChangeAnotherPartnersPrice() {
+        Property other = property();
+        User otherOwner = new User();
+        otherOwner.setId(OTHER_PARTNER_ID);
+        other.setOwnerUser(otherOwner);
+        when(propertyRepository.findById("property-1")).thenReturn(Optional.of(other));
+
+        assertThrows(ResourceNotFoundException.class, () -> service.updateOwnPropertyPrice(
+                PARTNER_ID, "property-1",
+                new PartnerPropertyPriceRequest(BigDecimal.valueOf(9000), null)));
+    }
+
+    @Test
+    void adminLinksOldPropertyToPartnerMobile() {
+        Property old = property();
+        User partner = new User();
+        partner.setId(PARTNER_ID);
+        partner.setName("Partner");
+        partner.setPhone("9876543210");
+        when(propertyRepository.findById("property-1")).thenReturn(Optional.of(old));
+        when(userRepository.findByPhone("9876543210")).thenReturn(Optional.of(partner));
+        when(propertyRepository.save(any(Property.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var response = service.linkPropertyOwner("property-1",
+                new LinkPropertyOwnerRequest("+91 98765 43210", "Partner"));
+
+        assertEquals(PARTNER_ID, response.ownerUserId());
+        assertEquals("9876543210", response.ownerMobile());
+        assertEquals(partner, old.getOwnerUser());
+    }
+
     private MobilePartnerPropertyRequest request() {
         return new MobilePartnerPropertyRequest(
                 "My Original Farm", "Nice place", PropertyType.FARMHOUSE, "Village road",
-                "Delhi", 28.5, 77.2, BigDecimal.valueOf(8000), 50, "9999999999",
+                "Delhi", 28.5, 77.2, BigDecimal.valueOf(8000), BigDecimal.valueOf(10000), 50, "9999999999",
                 List.of("Pool"), List.of("https://example.com/photo.jpg"));
     }
 }

@@ -39,6 +39,9 @@ public record MobilePartnerPropertyRequest(
         @PositiveOrZero(message = "Price must be zero or positive")
         BigDecimal price,
 
+        @PositiveOrZero(message = "Weekend price must be zero or positive")
+        BigDecimal weekendPrice,
+
         @Positive(message = "Capacity must be positive")
         Integer capacity,
 

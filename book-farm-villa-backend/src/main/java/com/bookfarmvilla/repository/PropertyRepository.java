@@ -50,6 +50,9 @@ public interface PropertyRepository extends JpaRepository<Property, String>, Jpa
     @Query("select property from Property property where property.ownerUser.id = :ownerUserId order by property.createdAt desc")
     Page<Property> findByOwnerUserId(@Param("ownerUserId") String ownerUserId, Pageable pageable);
 
+    /** Admin owner-linking: old listings not yet assigned to a partner login. */
+    Page<Property> findByOwnerUserIsNullOrderByCreatedAtDesc(Pageable pageable);
+
     @Query("""
             select new com.bookfarmvilla.dto.response.PropertyCardAmenityRow(property.id, amenity.name)
             from Property property join property.amenities amenity
