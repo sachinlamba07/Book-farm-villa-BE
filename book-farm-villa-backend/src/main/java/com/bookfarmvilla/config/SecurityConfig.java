@@ -65,6 +65,8 @@ public class SecurityConfig {
 
                         // Auth (register is further gated by app.auth.public-registration-enabled)
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
+                        // Mobile app OTP login (demo OTP until WhatsApp OTP is connected)
+                        .requestMatchers(HttpMethod.POST, "/api/mobile/auth/otp/request", "/api/mobile/auth/otp/verify").permitAll()
 
                         // Public website features
                         .requestMatchers(HttpMethod.POST, "/api/ai/chat").permitAll()
