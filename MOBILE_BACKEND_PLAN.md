@@ -50,6 +50,12 @@ view that hides contact details, with pagination, filters, and caching.
 | `PUT /api/admin/referral/users/{userId}/settings` | Set referral limit / unlimited / creator flag / earning percent | ADMIN only |
 | `POST/GET /api/admin/referral/coupons`, `POST /api/admin/referral/coupons/{id}/deactivate` | Create/list/deactivate creator coupons | ADMIN only |
 | `PUT /api/admin/referral/properties/{propertyId}/listing-referrer` | Attach/clear a property's listing referrer (1% every booking) | ADMIN only |
+| `POST /api/mobile/support/tickets` | Raise a support ticket `{mode, topic, message, bookingId?}`; topic `CANCELLATION` = customer mode + own CONFIRMED booking compulsory | Authenticated |
+| `GET /api/mobile/support/tickets?mode=CUSTOMER\|PARTNER` | Own tickets for that mode only (lists separate even for same login) | Authenticated |
+| `POST /api/mobile/support/tickets/{id}/reopen` | Own resolved ticket back to RECEIVED, resolver cleared | Authenticated |
+| `GET /api/admin/support/tickets?status=&mode=` | Admin support queue with raiser name/phone | ADMIN/STAFF |
+| `POST /api/admin/support/tickets/{id}/in-progress` | RECEIVED -> IN_PROGRESS | ADMIN/STAFF |
+| `POST /api/admin/support/tickets/{id}/resolved` | -> RESOLVED, records resolving admin id + name | ADMIN/STAFF |
 
 ## Database reuse
 
@@ -154,6 +160,42 @@ view that hides contact details, with pagination, filters, and caching.
   the advance percentage is a separate decision, not changed here).
   Refund/clawback after a partner has already withdrawn is not handled
   yet; it belongs with the cancellation/refund slice.
+- Slice 5 (support tickets): `V23__mobile_support_tickets.sql` adds one
+  new table only — `support_tickets` (user, `mode` CUSTOMER/PARTNER so
+  the same login's customer and partner lists stay separate, topic,
+  message, nullable booking link, status RECEIVED/IN_PROGRESS/RESOLVED,
+  `resolved_at`, `resolved_by_user_id` + `resolved_by_name` snapshot,
+  created/modified). Cancellation stays ticket-only: topic
+  `CANCELLATION` requires CUSTOMER mode and the customer's own CONFIRMED
+  booking id (`bookings.customer_user_id` = caller, status CONFIRMED);
+  partner-mode cancellation, a missing booking, another customer's
+  booking, or a non-confirmed booking are all rejected, and raising the
+  ticket never cancels the booking — the team cancels from the existing
+  admin booking flow. A booking linked to any other topic must also be
+  the caller's own (customer mode) or on the partner's own property
+  (partner mode). Admin queue is ADMIN/STAFF (like bookings); resolving
+  records who resolved it, re-resolving is a no-op so the original
+  resolver and deletion clock are kept, and the owner can reopen
+  RESOLVED -> RECEIVED. Resolved tickets auto-delete 72 hours after
+  `resolved_at`: `SupportTicketService.cleanupResolvedTickets()` does
+  the delete, but the project has **no scheduler** (no
+  `@EnableScheduling` anywhere), so nothing calls it automatically yet —
+  wire it to an hourly `@Scheduled` job when scheduling is added; until
+  then resolved tickets remain until it is run. Open tickets are never
+  auto-deleted.
+
+### Migrations added by this branch (Flyway, additive only)
+
+| Version | File | Change |
+|---|---|---|
+| V19 | `V19__mobile_booking_customer_link.sql` | Nullable `bookings.customer_user_id` -> `users(id)` + index (Slice 1) |
+| V20 | `V20__mobile_property_owner_link.sql` | Nullable `properties.owner_user_id` -> `users(id)` + index (Slice 2) |
+| V21 | `V21__mobile_money_system.sql` | New tables `partner_earnings`, `payout_details`, `payout_requests` (Slice 3) |
+| V22 | `V22__mobile_refer_and_earn.sql` | New tables `referral_profiles`, `referral_joins`, `creator_coupons`, `coupon_redemptions`, `referral_earnings`; nullable `properties.listing_referrer_user_id`/`listing_referrer_phone` (Slice 4) |
+| V23 | `V23__mobile_support_tickets.sql` | New table `support_tickets` (Slice 5) |
+
+OTP auth (first commit) needed no migration. Hibernate stays
+`ddl-auto: validate`, so every entity matches its migration exactly.
 
 ## OTP: demo now, real later
 
@@ -173,27 +215,48 @@ view that hides contact details, with pagination, filters, and caching.
   reservation/booking reads uncached, as today.
 - Never cache per-user data under a shared key.
 
-## What remains (later slices, new tables only where unavoidable)
+## What remains (later work, not in Slices 1-5)
 
-1. ~~Customer-scoped booking APIs~~ Done in Slice 1 (above); cancel via
-   support ticket still to come with item 5.
-2. ~~Partner mode reads~~ Done in Slice 2 (above). Still to come: admin
-   assignment of `properties.owner_user_id`, partner add/edit property,
-   check-in/check-out.
-3. ~~Money system~~ Done in Slice 3 (above). Still to come: earning
-   backfill for bookings confirmed outside `confirmPayment`, refund/
-   clawback on cancellation after withdrawal, partner check-in/check-out
-   action to drive the locked unlock instead of the modelled time.
-4. ~~Refer & Earn, creator coupons, listing-partner 1%~~ Done in Slice 4
-   (above). Still to come: coupon code in the mobile booking request so
-   redemption is recorded at booking creation, referral code field in OTP
-   sign-up (apply-code endpoint covers it meanwhile).
-5. Support tickets — new table linked to `users`/`bookings`.
-6. Push notifications (FCM token per user — new column or small table) and
-   real WhatsApp OTP.
-7. Date of birth storage for 18+ compliance (validated in this slice when
-   supplied; not yet persisted — needs one nullable column migration).
-8. Payment gateway (Razorpay) webhook + refund automation, last stage.
+All five mobile slices are now committed on this branch: OTP auth,
+customer bookings, Partner Mode reads, partner money/payouts,
+Refer & Earn + creator coupons + listing 1%, and support tickets.
+Still to do before/at launch:
+
+1. **FCM push notifications** - no FCM token storage or sender yet
+   (needs a small token table/column per user + Firebase send code;
+   booking-confirmed, partner new-booking, ticket-status pushes).
+2. **Real WhatsApp OTP** - demo code + in-memory challenges today
+   (see OTP section above); Meta Cloud API send, random code, remove
+   demo code, shared challenge storage if multi-instance.
+3. **Razorpay** - payment gateway order/webhook + refund automation,
+   last stage (advance payment is still the website/manual flow).
+4. **DOB column** - date of birth is validated 18+ at OTP sign-up when
+   supplied but not persisted; needs one nullable column migration on
+   `users`.
+5. **Advance % mismatch** - website reservations take a 30% advance,
+   the app rule is 40% (20% partner withdrawal + 10% company + 10%
+   locked of venue amount). Slice 3's split is not tied to
+   `bookings.advance_amount`; aligning the charged advance to 40% is a
+   separate decision, not changed in these slices.
+6. **Coupon in the mobile booking request** - `MobileBookingRequest`
+   carries no coupon code, so creator-coupon redemption
+   (`MobileReferralService.redeemCoupon`) is not yet called from app
+   booking creation; validate works, redemption/creator earning from
+   the app does not. Also: referral code field in OTP sign-up
+   (apply-code endpoint covers it meanwhile).
+7. **Admin owner assignment** - no API/UI yet to set
+   `properties.owner_user_id` (Partner Mode) or backfill
+   `bookings.customer_user_id`; both are manual DB updates by the team
+   until an admin assignment endpoint is added. (Listing-referrer
+   assignment does have an admin endpoint, Slice 4.)
+8. Smaller leftovers: partner add/edit property + check-in/check-out
+   actions (locked-earnings unlock is time-modelled until then),
+   earning backfill for bookings confirmed outside
+   `BookingService.confirmPayment`, refund/clawback when a booking is
+   cancelled after partner withdrawal, and scheduling
+   `SupportTicketService.cleanupResolvedTickets()` (no
+   `@EnableScheduling` in the project yet, so the 72-hour resolved
+   ticket auto-delete does not run on its own).
 
 ## Rules kept
 
