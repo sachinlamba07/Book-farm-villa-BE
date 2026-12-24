@@ -3,6 +3,7 @@ package com.bookfarmvilla.repository;
 import com.bookfarmvilla.dto.response.PropertyCardAmenityRow;
 import com.bookfarmvilla.dto.response.PropertyTypeCountRow;
 import com.bookfarmvilla.entity.Property;
+import com.bookfarmvilla.entity.enums.PropertyType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -27,6 +28,10 @@ public interface PropertyRepository extends JpaRepository<Property, String>, Jpa
             order by property.id, amenity.name
             """)
     List<PropertyCardAmenityRow> findCardAmenities(@Param("propertyIds") List<String> propertyIds);
+
+    /** Titles of one type, used to assign the next public code (e.g. Farmhouse 1344). */
+    @Query("select property.title from Property property where property.type = :type")
+    List<String> findTitlesByType(@Param("type") PropertyType type);
 
     /** Distinct cities of ACTIVE properties, for the city filter dropdown. */
     @Query("""

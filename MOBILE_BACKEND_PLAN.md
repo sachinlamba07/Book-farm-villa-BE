@@ -286,3 +286,27 @@ Still to do before/at launch:
 - No existing API, table, column, or response shape changed.
 - Config in existing `application.yml`, placeholders only, no secrets committed.
 - Work stays on `feature/mobile-app-backend`; merge to master only after review.
+
+## Update 2026-12-24 evening — Partner add/edit property
+
+- `POST /api/mobile/partner/properties` (JWT): partner submits from
+  Partner Mode; saved `PENDING_APPROVAL` (Waiting for Approval on the
+  official Admin page), `owner_user_id` = logged-in partner, public
+  title = next auto code for the type (Farmhouse/Villa/HH/Wedding Lawn
+  + number), original name in `original_property_name` (admin-only).
+  Reuses `PropertyService.create`; no schema change.
+- `PUT /api/mobile/partner/properties/{id}`: own property only (other
+  partner's = 404); code kept, status kept, REJECTED edit resubmits to
+  Waiting for Approval.
+- `POST /api/mobile/partner/uploads/signature?resourceType=image|video`:
+  signed Cloudinary upload for partner photos (folder
+  `partner-properties/...`), reusing `CloudinaryUploadService`.
+- App: `appbackend295/ApiClient.kt` wires Partner Mode submit (photos
+  uploaded first, then property with imageUrls; photo failure still
+  submits without photos) and edit. Earlier app stub sent nothing, so
+  submissions never reached Admin.
+- Tests added to `MobilePartnerServiceTest` (waiting status + auto code
+  + owner; other partner edit = not found). NOT run — Maven Central
+  blocked on assistant VM; server `mvn test` still owed.
+- Needs: Nitin push bundle, Sachin deploy, then Partner Mode submit ->
+  Admin Waiting for Approval -> Approve -> live on website + app.

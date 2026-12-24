@@ -51,6 +51,11 @@ public class CloudinaryUploadService {
         return sign(resourceType, baseFolder + "/review-media/" + normalizedResourceType(resourceType) + "s");
     }
 
+    /** Partner Mode property photos from the mobile app (authenticated partner). */
+    public UploadSignatureResponse signPartnerMedia(String resourceType) {
+        return sign(resourceType, baseFolder + "/partner-properties/" + normalizedResourceType(resourceType) + "s");
+    }
+
     private UploadSignatureResponse sign(String resourceType, String folder) {
         String type = resourceType == null ? "" : resourceType.trim().toLowerCase(Locale.ROOT);
         String formats = ALLOWED_FORMATS.get(type);
