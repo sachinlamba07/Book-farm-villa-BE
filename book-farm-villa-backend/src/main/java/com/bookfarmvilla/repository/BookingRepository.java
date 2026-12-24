@@ -49,4 +49,22 @@ public interface BookingRepository extends JpaRepository<Booking, String>, JpaSp
 
     boolean existsByCustomerUser_IdAndStatusIn(String customerUserId,
                                               Collection<BookingStatus> statuses);
+
+    /**
+     * Calendar booked-date blocking: candidate bookings for one property
+     * that may overlap the inclusive window [from, to]. Deliberately broad -
+     * admin bookings may carry only a bookingDate, and same-day bookings may
+     * have checkOutDate = checkInDate - so PropertyAvailabilityService
+     * normalizes each booking to its occupied nights and filters exactly.
+     */
+    @Query("select booking from Booking booking where booking.property.id = :propertyId "
+            + "and booking.status in :statuses "
+            + "and coalesce(booking.checkInDate, booking.bookingDate) <= :to "
+            + "and (booking.checkOutDate > :from or booking.checkInDate >= :from "
+            + "or booking.bookingDate >= :from) "
+            + "order by coalesce(booking.checkInDate, booking.bookingDate)")
+    java.util.List<Booking> findBlockingBookings(@Param("propertyId") String propertyId,
+                                                 @Param("statuses") Collection<BookingStatus> statuses,
+                                                 @Param("from") java.time.LocalDate from,
+                                                 @Param("to") java.time.LocalDate to);
 }

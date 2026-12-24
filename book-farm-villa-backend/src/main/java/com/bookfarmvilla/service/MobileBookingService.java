@@ -40,15 +40,18 @@ public class MobileBookingService {
     private final UserRepository userRepository;
     private final ReservationService reservationService;
     private final PushNotificationService pushNotificationService;
+    private final PropertyAvailabilityService availabilityService;
 
     public MobileBookingService(BookingRepository bookingRepository,
                                 UserRepository userRepository,
                                 ReservationService reservationService,
-                                PushNotificationService pushNotificationService) {
+                                PushNotificationService pushNotificationService,
+                                PropertyAvailabilityService availabilityService) {
         this.bookingRepository = bookingRepository;
         this.userRepository = userRepository;
         this.reservationService = reservationService;
         this.pushNotificationService = pushNotificationService;
+        this.availabilityService = availabilityService;
     }
 
     @Transactional(readOnly = true)
@@ -71,6 +74,11 @@ public class MobileBookingService {
         if (user.getPhone() == null || user.getPhone().isBlank()) {
             throw new UnauthorizedException("A mobile number is required to book from the app");
         }
+
+        // Double-booking guard (mobile path only): rejects dates already
+        // occupied by a non-cancelled booking, under a property-row lock so
+        // two app customers cannot take the same dates at the same time.
+        availabilityService.assertAvailable(request.propertyId(), request.checkInDate(), request.checkOutDate());
 
         ReservationResponse reservation = reservationService.submit(new ReservationRequest(
                 request.propertyId(),
