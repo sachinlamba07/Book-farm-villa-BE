@@ -79,6 +79,12 @@ public class BookingController {
         return ResponseEntity.ok(bookingService.update(id, request));
     }
 
+    @PostMapping("/{id}/confirm-payment")
+    public ResponseEntity<BookingResponse> confirmPayment(@PathVariable String id) {
+        log.info("POST /api/bookings/{}/confirm-payment", id);
+        return ResponseEntity.ok(bookingService.confirmPayment(id));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable String id) {
         log.info("DELETE /api/bookings/{}", id);

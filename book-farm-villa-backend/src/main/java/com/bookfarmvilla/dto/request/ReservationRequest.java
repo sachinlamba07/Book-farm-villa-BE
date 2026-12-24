@@ -1,0 +1,23 @@
+package com.bookfarmvilla.dto.request;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
+public record ReservationRequest(
+        @NotBlank(message = "Property is required")
+        String propertyId,
+
+        @NotBlank(message = "Customer name is required")
+        @Size(max = 120, message = "Customer name must be 120 characters or fewer")
+        String customerName,
+
+        @NotBlank(message = "Phone number is required")
+        @Pattern(regexp = "^[0-9+() -]{8,20}$", message = "Enter a valid phone number")
+        String customerPhone,
+
+        @NotBlank(message = "Transaction reference is required")
+        @Size(min = 6, max = 120, message = "Transaction reference must be 6 to 120 characters")
+        String transactionReference
+) {
+}

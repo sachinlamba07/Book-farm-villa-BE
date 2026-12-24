@@ -81,6 +81,7 @@ public class SecurityConfig {
                                 "/api/reviews/submit", "/api/review-uploads/signature")
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/leads", "/api/partners").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/reservations", "/api/reservations/quote").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/referral/submit", "/api/referrals/submit").permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/referral/banner", "/api/referral/strategy", "/api/referral/policy")

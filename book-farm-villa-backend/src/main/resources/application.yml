@@ -55,6 +55,9 @@ server:
 
 app:
   environment: ${APP_ENV:development} # set APP_ENV=production on Render
+  payment:
+    upi-vpa: ${UPI_VPA:krnarender@ptyes}
+    upi-payee-name: ${UPI_PAYEE_NAME:BookFarmVilla Sachin}
   notifications:
     email-to: ${EMAIL_TO:info@bookfarmvilla.com}
     email-from: ${EMAIL_FROM:}

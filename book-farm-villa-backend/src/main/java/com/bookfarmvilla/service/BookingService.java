@@ -114,6 +114,23 @@ public class BookingService {
         log.info("Deleted booking id={}", id);
     }
 
+    @Transactional
+    public BookingResponse confirmPayment(String id) {
+        Booking booking = getOrThrow(id);
+        if (booking.getTransactionReference() == null || booking.getTransactionReference().isBlank()) {
+            throw new IllegalArgumentException("A transaction reference is required before confirmation.");
+        }
+        if (booking.getAdvanceAmount() == null || booking.getAdvanceAmount().signum() <= 0) {
+            throw new IllegalArgumentException("An advance amount is required before confirmation.");
+        }
+
+        booking.setStatus(BookingStatus.CONFIRMED);
+        booking.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
+        Booking saved = bookingRepository.save(booking);
+        log.info("Confirmed payment for booking id={}", id);
+        return toResponse(saved);
+    }
+
     private void applyRequest(Booking booking, BookingRequest request) {
         booking.setCustomerName(request.customerName());
         booking.setCustomerPhone(request.customerPhone());
