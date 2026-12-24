@@ -8,7 +8,10 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.Optional;
+
+import com.bookfarmvilla.entity.enums.BookingStatus;
 
 public interface BookingRepository extends JpaRepository<Booking, String>, JpaSpecificationExecutor<Booking> {
     boolean existsByTransactionReference(String transactionReference);
@@ -26,4 +29,16 @@ public interface BookingRepository extends JpaRepository<Booking, String>, JpaSp
     @Query("select booking from Booking booking where booking.id = :id and booking.customerUser.id = :customerUserId")
     Optional<Booking> findByIdAndCustomerUserId(@Param("id") String id,
                                                 @Param("customerUserId") String customerUserId);
+
+    /**
+     * Mobile Refer &amp; Earn: has this customer already had a confirmed or
+     * completed booking (other than the given one)? Used for the
+     * first-booking-only referral rule and to block applying a referral
+     * code after already booking.
+     */
+    boolean existsByCustomerUser_IdAndIdNotAndStatusIn(String customerUserId, String bookingId,
+                                                      Collection<BookingStatus> statuses);
+
+    boolean existsByCustomerUser_IdAndStatusIn(String customerUserId,
+                                              Collection<BookingStatus> statuses);
 }

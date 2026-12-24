@@ -44,6 +44,12 @@ view that hides contact details, with pagination, filters, and caching.
 | `GET /api/admin/payouts?status=` | Admin payout queue, full account details | ADMIN only |
 | `POST /api/admin/payouts/{id}/paid` | Mark payout paid (optional remark) | ADMIN only |
 | `POST /api/admin/payouts/{id}/failed` | Mark payout failed (remark compulsory) | ADMIN only |
+| `GET /api/mobile/referral` | Own referral code, limit, joined count, pending/available earnings, listing income separately | Authenticated |
+| `POST /api/mobile/referral/apply-code` | Friend applies a referral code (sign-up / before first booking) | Authenticated |
+| `POST /api/mobile/referral/coupon/validate` | Check a creator coupon (does not consume it) | Authenticated |
+| `PUT /api/admin/referral/users/{userId}/settings` | Set referral limit / unlimited / creator flag / earning percent | ADMIN only |
+| `POST/GET /api/admin/referral/coupons`, `POST /api/admin/referral/coupons/{id}/deactivate` | Create/list/deactivate creator coupons | ADMIN only |
+| `PUT /api/admin/referral/properties/{propertyId}/listing-referrer` | Attach/clear a property's listing referrer (1% every booking) | ADMIN only |
 
 ## Database reuse
 
@@ -63,6 +69,48 @@ view that hides contact details, with pagination, filters, and caching.
   request body. Response is a customer-safe DTO (no commission, GSTIN,
   internal notes, or transaction reference). No cancel endpoint: cancellation
   stays via support ticket (later slice), team cancels.
+- Slice 4 (Refer & Earn): `V22__mobile_refer_and_earn.sql` adds five new
+  tables - `referral_profiles` (one generated code per user, default limit
+  5 referred people, default 2% earning; creators unlimited with an
+  admin-set percent), `referral_joins` (one referrer per person, never
+  self), `creator_coupons` (admin-created, creator name/mobile/code,
+  default Rs 1000 discount, optional user limit, default 2% earning,
+  active flag), `coupon_redemptions` (unique per coupon+customer and per
+  booking) and `referral_earnings` (one row per booking+source:
+  REFERRAL / CREATOR_COUPON / LISTING) - plus nullable
+  `properties.listing_referrer_user_id` / `listing_referrer_phone`,
+  attached by admin only. The existing website lead-referral table
+  `referrals` is a different feature and is untouched. Earning base is
+  the venue amount excluding GST and coupon/discount (venue = amount +
+  discount - GST), so a creator coupon's discount, applied after GST,
+  never reduces the base: venue Rs 10000 earns referrer/creator Rs 200 at
+  2% and listing referrer Rs 100 at 1%. Referral earning is only on the
+  referred friend's FIRST confirmed booking and never on one's own
+  booking/code/coupon; applying a code after already booking, twice, or
+  past the referrer's limit is blocked. Creator coupons are one use per
+  customer with an optional cap on how many customers may redeem; own
+  coupon blocked (by linked user or matching mobile). Listing referral
+  pays 1% on EVERY booking of that property. Earnings stay pending until
+  checkout/completion: `available_at` is modelled from check-out date at
+  end time (default 11:00 AM IST) + 12 hours like Slice 3 (booking
+  statuses are PENDING / CONFIRMED / CANCELLED / COMPLETED and there is
+  no checkout action yet); a booking marked COMPLETED releases earnings
+  immediately, cancelled bookings count towards no balance.
+  `MobileReferralService.recordBookingEarning(booking)` is idempotent
+  per (booking, source) and hooked into `BookingService.confirmPayment`
+  and into admin booking update when status becomes COMPLETED (catches
+  bookings confirmed by status edit). Available referral/creator/listing
+  earnings join the Slice 3 payout balance in `PartnerMoneyService`
+  (pending counts as locked), so the existing payout-details +
+  payout-request flow withdraws them - no separate referral wallet; the
+  referral summary's available amount is gross, before payout requests
+  deduct. Not wired yet: the mobile booking request carries no coupon
+  code, so coupon redemption (`MobileReferralService.redeemCoupon`) must
+  be called from the booking flow once it accepts one - until then
+  validate works but no redemption/creator earning is created from the
+  app. A creator/listing referrer known only by mobile earns once a user
+  with that number exists (resolved at booking time; a later
+  recordBookingEarning call, e.g. on COMPLETED, picks it up).
 - Properties, vendors, partners, bookings, reviews, amenities keep using the
   existing tables, so website and app see the same records.
 - Slice 2 (Partner Mode): there was **no** property-to-owner link before
@@ -136,8 +184,10 @@ view that hides contact details, with pagination, filters, and caching.
    backfill for bookings confirmed outside `confirmPayment`, refund/
    clawback on cancellation after withdrawal, partner check-in/check-out
    action to drive the locked unlock instead of the modelled time.
-4. Refer & Earn, creator coupons, listing-partner 1% — new tables linked to
-   `users`/`properties`.
+4. ~~Refer & Earn, creator coupons, listing-partner 1%~~ Done in Slice 4
+   (above). Still to come: coupon code in the mobile booking request so
+   redemption is recorded at booking creation, referral code field in OTP
+   sign-up (apply-code endpoint covers it meanwhile).
 5. Support tickets — new table linked to `users`/`bookings`.
 6. Push notifications (FCM token per user — new column or small table) and
    real WhatsApp OTP.

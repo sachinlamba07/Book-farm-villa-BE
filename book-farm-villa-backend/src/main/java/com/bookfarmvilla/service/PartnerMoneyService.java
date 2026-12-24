@@ -12,6 +12,7 @@ import com.bookfarmvilla.entity.Booking;
 import com.bookfarmvilla.entity.PartnerEarning;
 import com.bookfarmvilla.entity.PayoutDetails;
 import com.bookfarmvilla.entity.PayoutRequest;
+import com.bookfarmvilla.entity.ReferralEarning;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.PayoutMethod;
@@ -22,6 +23,7 @@ import com.bookfarmvilla.exception.UnauthorizedException;
 import com.bookfarmvilla.repository.PartnerEarningRepository;
 import com.bookfarmvilla.repository.PayoutDetailsRepository;
 import com.bookfarmvilla.repository.PayoutRequestRepository;
+import com.bookfarmvilla.repository.ReferralEarningRepository;
 import com.bookfarmvilla.repository.UserRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -57,6 +59,11 @@ import java.util.Optional;
  * Balances are always computed from earnings + payout requests, never
  * stored: available = unlocked earning parts - REQUESTED payouts - PAID
  * payouts. A FAILED payout therefore returns its amount automatically.
+ *
+ * Slice 4: available Refer &amp; Earn earnings (referral / creator coupon /
+ * listing 1%) join this same balance, and pending ones count as locked,
+ * so one payout-details + payout-request flow withdraws everything a
+ * user has earned. Cancelled bookings' referral earnings count nowhere.
  */
 @Service
 public class PartnerMoneyService {
@@ -71,17 +78,20 @@ public class PartnerMoneyService {
     private final PartnerEarningRepository earningRepository;
     private final PayoutRequestRepository payoutRepository;
     private final PayoutDetailsRepository payoutDetailsRepository;
+    private final ReferralEarningRepository referralEarningRepository;
     private final UserRepository userRepository;
     private final Clock clock;
 
     public PartnerMoneyService(PartnerEarningRepository earningRepository,
                                PayoutRequestRepository payoutRepository,
                                PayoutDetailsRepository payoutDetailsRepository,
+                               ReferralEarningRepository referralEarningRepository,
                                UserRepository userRepository,
                                Clock clock) {
         this.earningRepository = earningRepository;
         this.payoutRepository = payoutRepository;
         this.payoutDetailsRepository = payoutDetailsRepository;
+        this.referralEarningRepository = referralEarningRepository;
         this.userRepository = userRepository;
         this.clock = clock;
     }
@@ -307,6 +317,17 @@ public class PartnerMoneyService {
                 unlocked = unlocked.add(earning.getLockedAmount());
             } else {
                 locked = locked.add(earning.getLockedAmount());
+            }
+        }
+        for (ReferralEarning earning : referralEarningRepository.findByEarnerUserId(userId)) {
+            if (earning.isCancelled()) {
+                continue;
+            }
+            totalEarning = totalEarning.add(earning.getAmount());
+            if (earning.isAvailableAt(now)) {
+                unlocked = unlocked.add(earning.getAmount());
+            } else {
+                locked = locked.add(earning.getAmount());
             }
         }
         BigDecimal paid = BigDecimal.ZERO;

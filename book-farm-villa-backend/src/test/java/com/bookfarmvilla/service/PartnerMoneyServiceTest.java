@@ -20,6 +20,7 @@ import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.repository.PartnerEarningRepository;
 import com.bookfarmvilla.repository.PayoutDetailsRepository;
 import com.bookfarmvilla.repository.PayoutRequestRepository;
+import com.bookfarmvilla.repository.ReferralEarningRepository;
 import com.bookfarmvilla.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,6 +65,8 @@ class PartnerMoneyServiceTest {
     @Mock
     private PayoutDetailsRepository payoutDetailsRepository;
     @Mock
+    private ReferralEarningRepository referralEarningRepository;
+    @Mock
     private UserRepository userRepository;
 
     private PartnerMoneyService service;
@@ -71,7 +74,8 @@ class PartnerMoneyServiceTest {
     @BeforeEach
     void setUp() {
         service = new PartnerMoneyService(earningRepository, payoutRepository,
-                payoutDetailsRepository, userRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+                payoutDetailsRepository, referralEarningRepository, userRepository,
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -307,6 +311,37 @@ class PartnerMoneyServiceTest {
                 new PayoutDetailsRequest(PayoutMethod.BANK, "Partner One",
                         "123456789012", "BADIFSC", null)));
         verify(payoutDetailsRepository, never()).save(any());
+    }
+
+    @Test
+    void availableReferralEarningJoinsPayoutBalancePendingCountsLocked() {
+        Pageable pageable = PageRequest.of(0, 20);
+        // Referral earning Rs 200 on a completed booking: available now.
+        com.bookfarmvilla.entity.ReferralEarning availableEarning =
+                new com.bookfarmvilla.entity.ReferralEarning();
+        Booking completed = booking(new BigDecimal("10000"));
+        completed.setStatus(BookingStatus.COMPLETED);
+        availableEarning.setBooking(completed);
+        availableEarning.setAmount(new BigDecimal("200.00"));
+        availableEarning.setAvailableAt(Instant.parse("2027-01-01T00:00:00Z"));
+        // Listing earning Rs 100, checkout still ahead: pending/locked.
+        com.bookfarmvilla.entity.ReferralEarning pendingEarning =
+                new com.bookfarmvilla.entity.ReferralEarning();
+        pendingEarning.setBooking(booking(new BigDecimal("10000")));
+        pendingEarning.setAmount(new BigDecimal("100.00"));
+        pendingEarning.setAvailableAt(Instant.parse("2027-01-01T00:00:00Z"));
+        when(earningRepository.findByPartnerUserId(PARTNER_ID)).thenReturn(List.of());
+        when(earningRepository.findByPartnerUserId(PARTNER_ID, pageable))
+                .thenReturn(new PageImpl<>(List.of(), pageable, 0));
+        when(referralEarningRepository.findByEarnerUserId(PARTNER_ID))
+                .thenReturn(List.of(availableEarning, pendingEarning));
+        when(payoutRepository.findByUserId(PARTNER_ID)).thenReturn(List.of());
+
+        PartnerEarningsResponse response = service.getEarnings(PARTNER_ID, pageable);
+
+        assertMoney("200", response.availableBalance());
+        assertMoney("100", response.lockedBalance());
+        assertMoney("300", response.totalEarningAmount());
     }
 
     private void assertMoney(String expected, BigDecimal actual) {

@@ -88,6 +88,19 @@ public class Property extends BaseEntity {
     @JoinColumn(name = "owner_user_id")
     private User ownerUser;
 
+    /**
+     * Listing referrer who listed this property (mobile Slice 4): earns 1%
+     * of the venue amount on every booking. Attached by admin only.
+     * Nullable/additive; phone is kept for a listing partner who has not
+     * signed up yet.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "listing_referrer_user_id")
+    private User listingReferrerUser;
+
+    @Column(name = "listing_referrer_phone", length = 20)
+    private String listingReferrerPhone;
+
     @OneToMany(mappedBy = "property", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("isPrimary DESC")
     @BatchSize(size = 50)
