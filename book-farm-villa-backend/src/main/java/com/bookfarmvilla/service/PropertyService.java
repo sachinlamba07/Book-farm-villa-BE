@@ -2,6 +2,7 @@ package com.bookfarmvilla.service;
 
 import com.bookfarmvilla.dto.request.PropertyRequest;
 import com.bookfarmvilla.dto.response.PageResponse;
+import com.bookfarmvilla.dto.response.EffectiveFlashSaleResponse;
 import com.bookfarmvilla.dto.response.PropertyImageResponse;
 import com.bookfarmvilla.dto.response.PropertyResponse;
 import com.bookfarmvilla.dto.response.PropertyV2Response;
@@ -26,7 +27,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -47,6 +50,12 @@ public class PropertyService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = "propertySearch", key =
+            "T(java.util.Objects).toString(#city, '') + '|' + "
+            + "T(java.util.Objects).toString(#type, '') + '|' + "
+            + "T(java.util.Objects).toString(#status, '') + '|' + "
+            + "T(java.util.Objects).toString(#minCapacity, '') + '|' + "
+            + "T(java.util.Objects).toString(#keyword, '') + '|' + #pageable.toString()")
     public PageResponse<PropertyResponse> search(
             String city, PropertyType type, ListingStatus status, Integer minCapacity, String keyword,
             Pageable pageable) {
@@ -59,10 +68,19 @@ public class PropertyService {
                 .and(PropertySpecifications.titleContains(keyword));
 
         Page<Property> page = propertyRepository.findAll(spec, pageable);
-        return PageResponse.from(page.map(this::toResponse));
+        Map<String, EffectiveFlashSaleResponse> effectiveSales =
+                resolveEffectiveSales(page.getContent());
+        return PageResponse.from(page.map(property ->
+                toResponse(property, effectiveSales.get(property.getId()))));
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = "propertyV2Search", key =
+            "T(java.util.Objects).toString(#city, '') + '|' + "
+            + "T(java.util.Objects).toString(#type, '') + '|' + "
+            + "T(java.util.Objects).toString(#status, '') + '|' + "
+            + "T(java.util.Objects).toString(#minCapacity, '') + '|' + "
+            + "T(java.util.Objects).toString(#keyword, '') + '|' + #pageable.toString()")
     public PageResponse<PropertyV2Response> searchV2(
             String city, PropertyType type, ListingStatus status, Integer minCapacity, String keyword,
             Pageable pageable) {
@@ -75,19 +93,22 @@ public class PropertyService {
                 .and(PropertySpecifications.titleContains(keyword));
 
         Page<Property> page = propertyRepository.findAll(spec, pageable);
-        return PageResponse.from(page.map(this::toV2Response));
+        Map<String, EffectiveFlashSaleResponse> effectiveSales =
+                resolveEffectiveSales(page.getContent());
+        return PageResponse.from(page.map(property ->
+                toV2Response(property, effectiveSales.get(property.getId()))));
     }
 
     @Transactional(readOnly = true)
     public PropertyResponse findById(String id) {
         Property property = getOrThrow(id);
-        return toResponse(property);
+        return toResponse(property, resolveEffectiveSale(property));
     }
 
     @Transactional(readOnly = true)
     public PropertyV2Response findByIdV2(String id) {
         Property property = getOrThrow(id);
-        return toV2Response(property);
+        return toV2Response(property, resolveEffectiveSale(property));
     }
 
     /** Distinct cities that have at least one ACTIVE property. */
@@ -98,26 +119,28 @@ public class PropertyService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = { "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+    @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
             "propertyV2Details", "propertyCities" }, allEntries = true)
     public PropertyResponse create(PropertyRequest request) {
         Property property = new Property();
         property.setId(request.id()); // preserved if provided, generated in BaseEntity otherwise
         applyRequest(property, request);
-        return toResponse(propertyRepository.save(property));
+        Property saved = propertyRepository.save(property);
+        return toResponse(saved, resolveEffectiveSale(saved));
     }
 
     @Transactional
-    @CacheEvict(cacheNames = { "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+    @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
             "propertyV2Details", "propertyCities" }, allEntries = true)
     public PropertyResponse update(String id, PropertyRequest request) {
         Property property = getOrThrow(id);
         applyRequest(property, request);
-        return toResponse(propertyRepository.save(property));
+        Property saved = propertyRepository.save(property);
+        return toResponse(saved, resolveEffectiveSale(saved));
     }
 
     @Transactional
-    @CacheEvict(cacheNames = { "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+    @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
             "propertyV2Details", "propertyCities" }, allEntries = true)
     public void delete(String id) {
         propertyRepository.delete(getOrThrow(id));
@@ -202,7 +225,10 @@ public class PropertyService {
         }
     }
 
-    private PropertyResponse toResponse(Property p) {
+    private PropertyResponse toResponse(
+            Property p,
+            EffectiveFlashSaleResponse effectiveSale
+    ) {
         List<PropertyImageResponse> images = p.getImages().stream()
                 .map(img -> new PropertyImageResponse(img.getId(), img.getUrl(), img.isPrimary()))
                 .toList();
@@ -220,13 +246,14 @@ public class PropertyService {
                 p.getLatitude(), p.getLongitude(), p.getStartingPrice(), p.getEndingPrice(),
                 p.getCapacity(), p.getContactPhone(), p.getStatus(),
                 amenityNames, images, avgRating, p.getCreatedAt(), p.getModifiedAt(),
-                flashSaleService == null
-                        ? null
-                        : flashSaleService.resolveEffectiveSale(p.getId(), p.getStartingPrice()));
+                effectiveSale);
     }
 
-    private PropertyV2Response toV2Response(Property property) {
-        PropertyResponse response = toResponse(property);
+    private PropertyV2Response toV2Response(
+            Property property,
+            EffectiveFlashSaleResponse effectiveSale
+    ) {
+        PropertyResponse response = toResponse(property, effectiveSale);
         return new PropertyV2Response(
                 response.id(), response.slug(), response.title(), property.getOriginalPropertyName(),
                 response.description(),
@@ -234,5 +261,24 @@ public class PropertyService {
                 response.startingPrice(), response.endingPrice(), response.capacity(), response.contactPhone(),
                 response.status(), response.amenities(), response.images(), response.averageRating(),
                 response.createdAt(), response.modifiedAt(), response.flashSale());
+    }
+
+    private Map<String, EffectiveFlashSaleResponse> resolveEffectiveSales(
+            List<Property> properties
+    ) {
+        if (flashSaleService == null || properties.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, java.math.BigDecimal> startingPrices = new HashMap<>();
+        properties.forEach(property ->
+                startingPrices.put(property.getId(), property.getStartingPrice()));
+        return flashSaleService.resolveEffectiveSales(startingPrices);
+    }
+
+    private EffectiveFlashSaleResponse resolveEffectiveSale(Property property) {
+        return flashSaleService == null
+                ? null
+                : flashSaleService.resolveEffectiveSale(
+                        property.getId(), property.getStartingPrice());
     }
 }

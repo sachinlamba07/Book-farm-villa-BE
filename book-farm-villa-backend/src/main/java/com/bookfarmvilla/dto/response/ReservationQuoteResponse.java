@@ -9,7 +9,9 @@ public record ReservationQuoteResponse(
         String propertyTitle,
         PropertyType listingType,
         BigDecimal startingPrice,
+        BigDecimal totalAmount,
         BigDecimal advanceAmount,
+        long numberOfDays,
         String upiVpa,
         String payeeName
 ) {

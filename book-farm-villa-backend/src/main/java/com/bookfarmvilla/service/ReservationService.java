@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
@@ -49,19 +50,28 @@ public class ReservationService {
     }
 
     @Transactional(readOnly = true)
-    public ReservationQuoteResponse quote(String propertyId) {
+    public ReservationQuoteResponse quote(
+            String propertyId,
+            LocalDate checkInDate,
+            LocalDate checkOutDate
+    ) {
         Property property = getActiveProperty(propertyId);
         BigDecimal startingPrice = property.getStartingPrice();
         if (startingPrice == null || startingPrice.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException("This property does not have a valid starting price.");
         }
 
+        long numberOfDays = validateDateRange(checkInDate, checkOutDate);
+        BigDecimal totalAmount = startingPrice.multiply(BigDecimal.valueOf(numberOfDays));
+
         return new ReservationQuoteResponse(
                 property.getId(),
                 property.getTitle(),
                 property.getType(),
                 startingPrice,
-                calculateAdvanceAmount(startingPrice),
+                totalAmount,
+                calculateAdvanceAmount(totalAmount),
+                numberOfDays,
                 upiVpa,
                 payeeName
         );
@@ -80,7 +90,9 @@ public class ReservationService {
             throw new BadRequestException("This transaction reference has already been submitted.");
         }
 
-        BigDecimal advanceAmount = calculateAdvanceAmount(startingPrice);
+        long numberOfDays = validateDateRange(request.checkInDate(), request.checkOutDate());
+        BigDecimal totalAmount = startingPrice.multiply(BigDecimal.valueOf(numberOfDays));
+        BigDecimal advanceAmount = calculateAdvanceAmount(totalAmount);
         BookingRequest bookingRequest = new BookingRequest(
                 null,
                 request.customerName().trim(),
@@ -89,15 +101,15 @@ public class ReservationService {
                 property.getId(),
                 property.getType(),
                 LocalDate.now(),
-                null,
-                null,
+                request.checkInDate(),
+                request.checkOutDate(),
                 null,
                 null,
                 null,
                 null,
                 null,
                 List.of(),
-                startingPrice,
+                totalAmount,
                 advanceAmount,
                 BigDecimal.ZERO,
                 BigDecimal.ZERO,
@@ -130,8 +142,21 @@ public class ReservationService {
         return property;
     }
 
-    private BigDecimal calculateAdvanceAmount(BigDecimal startingPrice) {
-        BigDecimal advance = startingPrice
+    private long validateDateRange(LocalDate checkInDate, LocalDate checkOutDate) {
+        if (checkInDate == null || checkOutDate == null) {
+            throw new BadRequestException("Check-in and check-out dates are required.");
+        }
+        if (checkInDate.isBefore(LocalDate.now())) {
+            throw new BadRequestException("Check-in date cannot be in the past.");
+        }
+        if (checkOutDate.isBefore(checkInDate)) {
+            throw new BadRequestException("Check-out date cannot be before check-in date.");
+        }
+        return ChronoUnit.DAYS.between(checkInDate, checkOutDate) + 1;
+    }
+
+    private BigDecimal calculateAdvanceAmount(BigDecimal totalAmount) {
+        BigDecimal advance = totalAmount
                 .multiply(ADVANCE_PERCENTAGE)
                 .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
         return advance

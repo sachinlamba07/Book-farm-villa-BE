@@ -27,7 +27,11 @@ public class ReservationController {
     public ResponseEntity<ReservationQuoteResponse> quote(
             @Valid @RequestBody ReservationQuoteRequest request
     ) {
-        return ResponseEntity.ok(reservationService.quote(request.propertyId()));
+        return ResponseEntity.ok(reservationService.quote(
+                request.propertyId(),
+                request.checkInDate(),
+                request.checkOutDate()
+        ));
     }
 
     @PostMapping

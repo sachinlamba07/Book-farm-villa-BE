@@ -11,6 +11,7 @@ import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.FlashSaleRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,8 +38,10 @@ public class FlashSaleService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = "flashSales", key = "'all'")
     public List<FlashSaleResponse> findAll() {
-        return flashSaleRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
+        return flashSaleRepository.findAllWithProperties(
+                        Sort.by(Sort.Direction.DESC, "createdAt"))
                 .stream()
                 .map(this::toAdminResponse)
                 .toList();
@@ -50,7 +53,7 @@ public class FlashSaleService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+    @CacheEvict(cacheNames = {"flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
             "propertyV2Details", "propertyCities"}, allEntries = true)
     public FlashSaleResponse create(FlashSaleRequest request) {
         FlashSale sale = new FlashSale();
@@ -59,7 +62,7 @@ public class FlashSaleService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+    @CacheEvict(cacheNames = {"flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
             "propertyV2Details", "propertyCities"}, allEntries = true)
     public FlashSaleResponse update(String id, FlashSaleRequest request) {
         FlashSale sale = getOrThrow(id);
@@ -68,7 +71,7 @@ public class FlashSaleService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+    @CacheEvict(cacheNames = {"flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
             "propertyV2Details", "propertyCities"}, allEntries = true)
     public void delete(String id) {
         flashSaleRepository.delete(getOrThrow(id));

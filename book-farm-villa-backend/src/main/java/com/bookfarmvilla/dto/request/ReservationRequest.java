@@ -1,8 +1,11 @@
 package com.bookfarmvilla.dto.request;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+
+import java.time.LocalDate;
 
 public record ReservationRequest(
         @NotBlank(message = "Property is required")
@@ -18,6 +21,12 @@ public record ReservationRequest(
 
         @NotBlank(message = "Transaction reference is required")
         @Size(min = 6, max = 120, message = "Transaction reference must be 6 to 120 characters")
-        String transactionReference
+        String transactionReference,
+
+        @NotNull(message = "Check-in date is required")
+        LocalDate checkInDate,
+
+        @NotNull(message = "Check-out date is required")
+        LocalDate checkOutDate
 ) {
 }
