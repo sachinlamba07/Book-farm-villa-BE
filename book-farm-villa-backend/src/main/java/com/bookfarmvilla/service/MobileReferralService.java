@@ -591,7 +591,7 @@ public class MobileReferralService {
     }
 
     /** Venue amount excluding GST and coupon/discount: amount + discount - GST. */
-    private BigDecimal venueAmount(Booking booking) {
+    static BigDecimal venueAmount(Booking booking) {
         BigDecimal amount = nullToZero(booking.getAmount());
         BigDecimal discount = nullToZero(booking.getDiscountAmount());
         BigDecimal gst = nullToZero(booking.getGstAmount());
@@ -603,7 +603,7 @@ public class MobileReferralService {
      * endTime (default 11:00 AM IST) because Booking has no checkout
      * timestamp yet. Same modelling as Slice 3's locked part.
      */
-    private Instant availableAt(Booking booking) {
+    static Instant availableAt(Booking booking) {
         LocalDate checkOutDate = booking.getCheckOutDate() != null
                 ? booking.getCheckOutDate()
                 : (booking.getCheckInDate() != null ? booking.getCheckInDate() : booking.getBookingDate());
@@ -613,7 +613,7 @@ public class MobileReferralService {
         return checkOutDate.atTime(checkOutTime).atZone(IST).plusHours(12).toInstant();
     }
 
-    private BigDecimal percentOf(BigDecimal base, BigDecimal percent) {
+    static BigDecimal percentOf(BigDecimal base, BigDecimal percent) {
         return base.multiply(percent)
                 .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
     }
@@ -645,7 +645,7 @@ public class MobileReferralService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
-    private BigDecimal nullToZero(BigDecimal value) {
+    private static BigDecimal nullToZero(BigDecimal value) {
         return value != null ? value : BigDecimal.ZERO;
     }
 }

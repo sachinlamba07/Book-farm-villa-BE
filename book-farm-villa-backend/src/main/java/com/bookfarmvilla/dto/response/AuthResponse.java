@@ -7,6 +7,8 @@ public record AuthResponse(
         String userId,
         String name,
         String email,
-        Role role
+        Role role,
+        /** Mobile number on the account (null if none); listing partner app needs it. */
+        String mobile
 ) {
 }

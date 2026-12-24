@@ -7,6 +7,7 @@ import com.bookfarmvilla.dto.response.AuthResponse;
 import com.bookfarmvilla.dto.response.MobileOtpResponse;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.Role;
+import com.bookfarmvilla.exception.AccountLockedException;
 import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -113,8 +114,12 @@ public class MobileAuthService {
         challenges.remove(phone);
 
         User user = userRepository.findByPhone(phone).orElseGet(() -> createMobileUser(phone, request));
+        if (user.isAccountClosed()) {
+            throw new AccountLockedException(
+                    "This account is closed. Please contact BookFarmVilla support.");
+        }
         String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
-        return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole());
+        return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole(), user.getPhone());
     }
 
     private User createMobileUser(String phone, MobileOtpVerifyRequest request) {

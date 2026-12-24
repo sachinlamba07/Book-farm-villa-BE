@@ -337,3 +337,44 @@ Still to do before/at launch:
   as the app's google-services.json) + deploy latest
   `feature/mobile-app-backend`; Nitin paste `appbackend299/ApiClient.kt`,
   login once (token registers), then test booking/ticket/payout pushes.
+
+## Update 2026-12-24 night — BFV Listing Partner backend
+
+- Listing partner account = existing `users` row with new role
+  `LISTING_PARTNER` (mobile in existing `phone` column). New Flyway
+  `V25__listing_partner_app.sql`: `users.account_closed` (default false),
+  nullable property columns (`area`, `weekend_price`, `min_guests`,
+  `extra_guest_price`, `bedrooms`, `contact_name`, `owner_name`,
+  `price_per_plate`), support-ticket mode check now allows `LISTING`.
+  Nothing existing renamed/deleted; website flows unchanged.
+- Admin (existing ADMIN-only pattern, official Admin page frontend):
+  `POST/GET /api/admin/listing-partners`,
+  `POST /api/admin/listing-partners/{id}/reset-password|close|activate`.
+  List/response never includes the password. Closed account cannot log
+  in by password (`POST /api/auth/login`) or OTP until activated.
+- `POST /api/auth/login` (and OTP verify) response now also includes
+  `mobile` alongside the existing fields incl. `role`.
+- Listing partner app (JWT role `LISTING_PARTNER`):
+  `POST /api/mobile/listing-partner/properties` -> `PENDING_APPROVAL`
+  (Waiting for Approval), team code title auto-assigned, owner
+  found/created by owner mobile (separate from submitter; placeholder
+  account the owner claims via OTP on that number), venue contact
+  stored (`contact_name` + existing `contact_phone`), submitter
+  auto-attached as listing referrer (existing V22 fields/mechanism, so
+  the 1% earning recording is unchanged). `pricePerPlate` defaults to
+  true for `WEDDING_LAWN` when not sent.
+  `GET /api/mobile/listing-partner/properties` = own listed properties
+  only. `GET /api/mobile/listing-partner/booking-history` = bookings on
+  own listed properties with venue amount, 1% earning and `available`
+  (recorded earning row when present, else same venue/availability
+  logic as `MobileReferralService`; cancelled = earning 0, never
+  available).
+- Support: `POST/GET /api/mobile/support/tickets?mode=LISTING` works as
+  its own separate list; a linked booking must be on a property the
+  listing partner listed. Cancellation tickets stay CUSTOMER-only.
+- Tests: new `ListingPartnerServiceTest` (create/duplicate mobile,
+  close/activate, submit waiting + owner create/reuse + referrer attach,
+  closed cannot submit, booking-history 1%/availability), closed-login
+  test in `AuthServiceTest`, LISTING-mode test in
+  `SupportTicketServiceTest`. NOT run — no Java/Maven on assistant VM;
+  server `mvn test` still owed before deploy.

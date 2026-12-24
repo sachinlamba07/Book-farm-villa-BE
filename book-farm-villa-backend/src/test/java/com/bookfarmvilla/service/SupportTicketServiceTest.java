@@ -244,6 +244,29 @@ class SupportTicketServiceTest {
         assertEquals(NOW.minus(Duration.ofHours(72)), cutoff.getValue());
     }
 
+    @Test
+    void listingModeTicketIsCreatedAndListedSeparately() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user(USER_ID, "Lister")));
+        when(ticketRepository.save(any(SupportTicket.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        SupportTicketResponse created = service.createTicket(USER_ID,
+                new CreateSupportTicketRequest(
+                        SupportTicketMode.LISTING, "OTHER", "Need help with my listing", null));
+        assertEquals(SupportTicketMode.LISTING, created.mode());
+
+        Pageable pageable = PageRequest.of(0, 20);
+        SupportTicket listingTicket = ticket("ticket-l", SupportTicketMode.LISTING);
+        when(ticketRepository.findByUser_IdAndModeOrderByCreatedAtDesc(
+                USER_ID, SupportTicketMode.LISTING, pageable))
+                .thenReturn(new PageImpl<>(List.of(listingTicket), pageable, 1));
+
+        PageResponse<SupportTicketResponse> listingList =
+                service.listOwnTickets(USER_ID, SupportTicketMode.LISTING, pageable);
+        assertEquals(1, listingList.totalElements());
+        assertEquals(SupportTicketMode.LISTING, listingList.content().get(0).mode());
+    }
+
     private User user(String id, String name) {
         User user = new User();
         user.setId(id);
