@@ -85,7 +85,7 @@ class MobilePartnerServiceTest {
         assertEquals(1, response.totalElements());
         assertEquals("booking-1", response.content().get(0).id());
         assertEquals("Customer One", response.content().get(0).customerName());
-        assertEquals(new BigDecimal("7000"), response.content().get(0).balanceAmount());
+        assertEquals(new BigDecimal("6000"), response.content().get(0).balanceAmount());
         verify(bookingRepository).findByPropertyOwnerUserId(PARTNER_ID, pageable);
         verify(bookingRepository, never()).findByPropertyOwnerUserId(eq(OTHER_PARTNER_ID), any());
     }
@@ -128,7 +128,7 @@ class MobilePartnerServiceTest {
         booking.setCheckInDate(LocalDate.of(2026, 12, 30));
         booking.setCheckOutDate(LocalDate.of(2026, 12, 31));
         booking.setAmount(new BigDecimal("10000"));
-        booking.setAdvanceAmount(new BigDecimal("3000"));
+        booking.setAdvanceAmount(new BigDecimal("4000"));
         booking.setStatus(BookingStatus.CONFIRMED);
         booking.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
         return booking;

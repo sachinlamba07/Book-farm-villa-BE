@@ -67,7 +67,7 @@ class MobileBookingServiceTest {
 
         assertEquals(1, response.totalElements());
         assertEquals("booking-1", response.content().get(0).id());
-        assertEquals(new BigDecimal("7000"), response.content().get(0).balanceAmount());
+        assertEquals(new BigDecimal("6000"), response.content().get(0).balanceAmount());
         verify(bookingRepository).findByCustomerUserId(USER_ID, pageable);
         verify(bookingRepository, never()).findByCustomerUserId(eq(OTHER_USER_ID), any());
     }
@@ -98,7 +98,7 @@ class MobileBookingServiceTest {
         Booking created = booking("booking-9");
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(reservationService.submit(any(ReservationRequest.class))).thenReturn(new ReservationResponse(
-                "booking-9", "BFV-1", new BigDecimal("3000"),
+                "booking-9", "BFV-1", new BigDecimal("4000"),
                 BookingStatus.PENDING, PaymentStatus.UNPAID, "submitted"));
         when(bookingRepository.findById("booking-9")).thenReturn(Optional.of(created));
         when(bookingRepository.save(any(Booking.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -150,7 +150,7 @@ class MobileBookingServiceTest {
         booking.setCheckInDate(LocalDate.of(2026, 12, 30));
         booking.setCheckOutDate(LocalDate.of(2026, 12, 31));
         booking.setAmount(new BigDecimal("10000"));
-        booking.setAdvanceAmount(new BigDecimal("3000"));
+        booking.setAdvanceAmount(new BigDecimal("4000"));
         booking.setDiscountAmount(BigDecimal.ZERO);
         booking.setGstAmount(BigDecimal.ZERO);
         booking.setStatus(BookingStatus.PENDING);

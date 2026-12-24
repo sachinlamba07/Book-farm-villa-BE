@@ -155,9 +155,11 @@ view that hides contact details, with pagination, filters, and caching.
   where the advance is verified. Bookings confirmed by directly editing
   status in admin update do not create an earning yet (backfill/manual
   call needed). Note: the split is 20/10/10 of the venue amount per the
-  app rule and is not tied to `bookings.advance_amount` (website
-  reservations currently take a 30% advance, app rule is 40% — aligning
-  the advance percentage is a separate decision, not changed here).
+  app rule and is not tied to `bookings.advance_amount` (advance is
+  40% everywhere per Nitin's decision 2026-12-24:
+  `ReservationService.ADVANCE_PERCENTAGE` changed 30 -> 40, so website
+  quote/submit and mobile bookings, which delegate to it, all charge
+  40% advance; existing bookings keep their stored advance amount).
   Refund/clawback after a partner has already withdrawn is not handled
   yet; it belongs with the cancellation/refund slice.
 - Slice 5 (support tickets): `V23__mobile_support_tickets.sql` adds one
@@ -233,11 +235,12 @@ Still to do before/at launch:
 4. **DOB column** - date of birth is validated 18+ at OTP sign-up when
    supplied but not persisted; needs one nullable column migration on
    `users`.
-5. **Advance % mismatch** - website reservations take a 30% advance,
-   the app rule is 40% (20% partner withdrawal + 10% company + 10%
-   locked of venue amount). Slice 3's split is not tied to
-   `bookings.advance_amount`; aligning the charged advance to 40% is a
-   separate decision, not changed in these slices.
+5. **Advance % - resolved 2026-12-24** - Nitin decided 40% advance
+   everywhere (20% partner withdrawal + 10% company + 10% locked of
+   venue amount). `ReservationService.ADVANCE_PERCENTAGE` changed
+   30 -> 40; website quote/submit and mobile bookings (which delegate
+   to ReservationService) now charge 40%. No API shape change;
+   existing bookings keep their stored advance amount.
 6. **Coupon in the mobile booking request** - `MobileBookingRequest`
    carries no coupon code, so creator-coupon redemption
    (`MobileReferralService.redeemCoupon`) is not yet called from app
