@@ -36,17 +36,23 @@ public class BookingService {
     private final PropertyRepository propertyRepository;
     private final InvoiceNumberService invoiceNumberService;
     private final BookingNumberService bookingNumberService;
+    private final PartnerMoneyService partnerMoneyService;
+    private final MobileReferralService mobileReferralService;
 
     public BookingService(
             BookingRepository bookingRepository,
             PropertyRepository propertyRepository,
             InvoiceNumberService invoiceNumberService,
-            BookingNumberService bookingNumberService
+            BookingNumberService bookingNumberService,
+            PartnerMoneyService partnerMoneyService,
+            MobileReferralService mobileReferralService
     ) {
         this.bookingRepository = bookingRepository;
         this.propertyRepository = propertyRepository;
         this.invoiceNumberService = invoiceNumberService;
         this.bookingNumberService = bookingNumberService;
+        this.partnerMoneyService = partnerMoneyService;
+        this.mobileReferralService = mobileReferralService;
     }
 
     @Transactional(readOnly = true)
@@ -101,6 +107,13 @@ public class BookingService {
             booking.setBookingNumber(bookingNumberService.nextBookingNumber());
         }
         Booking saved = bookingRepository.save(booking);
+        if (saved.getStatus() == BookingStatus.COMPLETED) {
+            // Mobile Refer & Earn: a completed booking releases its
+            // earnings; recording here also catches bookings that were
+            // confirmed by editing status instead of confirmPayment.
+            // Idempotent, so re-saving a completed booking adds nothing.
+            mobileReferralService.recordBookingEarning(saved);
+        }
         log.info("Updated booking id={}", id);
         return toResponse(saved);
     }
@@ -127,6 +140,18 @@ public class BookingService {
         booking.setStatus(BookingStatus.CONFIRMED);
         booking.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
         Booking saved = bookingRepository.save(booking);
+        // Mobile money system: advance is verified, so record the partner
+        // earning split (20% withdrawal / 10% commission / 10% locked of the
+        // venue amount). Idempotent per booking, and a no-op when the
+        // property has no assigned owner, so this never changes the
+        // existing website/admin confirm flow.
+        partnerMoneyService.createForBooking(saved);
+        // Mobile Refer & Earn: record referrer (friend's first booking),
+        // coupon creator and listing referrer (1% every booking) earnings
+        // as pending until checkout/completion. Idempotent per
+        // (booking, source) and a no-op when nobody earns, so the
+        // existing website/admin confirm flow is unchanged.
+        mobileReferralService.recordBookingEarning(saved);
         log.info("Confirmed payment for booking id={}", id);
         return toResponse(saved);
     }

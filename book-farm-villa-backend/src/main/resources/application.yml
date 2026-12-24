@@ -72,6 +72,11 @@ app:
     password: ${SEED_ADMIN_PASSWORD:ChangeMe123!}
   auth:
     public-registration-enabled: ${PUBLIC_REGISTRATION_ENABLED:false}
+  mobile:
+    otp:
+      # DEMO ONLY. Replace with random WhatsApp/SMS OTP before real launch;
+      # set via Render environment variable MOBILE_OTP_DEMO_CODE until then.
+      demo-code: ${MOBILE_OTP_DEMO_CODE:1234}
   cloudinary:
     cloud-name: ${CLOUDINARY_CLOUD_NAME:}
     api-key: ${CLOUDINARY_API_KEY:}

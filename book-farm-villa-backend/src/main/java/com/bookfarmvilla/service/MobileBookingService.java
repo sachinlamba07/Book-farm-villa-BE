@@ -1,0 +1,120 @@
+package com.bookfarmvilla.service;
+
+import com.bookfarmvilla.dto.request.MobileBookingRequest;
+import com.bookfarmvilla.dto.request.ReservationRequest;
+import com.bookfarmvilla.dto.response.MobileBookingResponse;
+import com.bookfarmvilla.dto.response.PageResponse;
+import com.bookfarmvilla.dto.response.ReservationResponse;
+import com.bookfarmvilla.entity.Booking;
+import com.bookfarmvilla.entity.User;
+import com.bookfarmvilla.exception.ResourceNotFoundException;
+import com.bookfarmvilla.exception.UnauthorizedException;
+import com.bookfarmvilla.repository.BookingRepository;
+import com.bookfarmvilla.repository.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+
+/**
+ * Customer-scoped bookings for the mobile app.
+ *
+ * Ownership rule: a customer only ever sees bookings whose customer_user_id
+ * is their own user id (from the JWT). Another customer's booking id returns
+ * 404, so booking existence is not leaked. There is deliberately no cancel
+ * endpoint here - cancellation goes through a support ticket (later slice),
+ * matching the app rule that customers cannot cancel directly.
+ *
+ * Creation delegates to the existing ReservationService (same pricing,
+ * advance calculation and BookingService persistence as the website), then
+ * links the created booking to the logged-in user. No pricing logic is
+ * duplicated.
+ */
+@Service
+public class MobileBookingService {
+
+    private final BookingRepository bookingRepository;
+    private final UserRepository userRepository;
+    private final ReservationService reservationService;
+
+    public MobileBookingService(BookingRepository bookingRepository,
+                                UserRepository userRepository,
+                                ReservationService reservationService) {
+        this.bookingRepository = bookingRepository;
+        this.userRepository = userRepository;
+        this.reservationService = reservationService;
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<MobileBookingResponse> listOwnBookings(String userId, Pageable pageable) {
+        Page<Booking> page = bookingRepository.findByCustomerUserId(userId, unsorted(pageable));
+        return PageResponse.from(page.map(this::toResponse));
+    }
+
+    @Transactional(readOnly = true)
+    public MobileBookingResponse getOwnBooking(String userId, String bookingId) {
+        Booking booking = bookingRepository.findByIdAndCustomerUserId(bookingId, userId)
+                .orElseThrow(() -> ResourceNotFoundException.of("Booking", bookingId));
+        return toResponse(booking);
+    }
+
+    @Transactional
+    public MobileBookingResponse createBooking(String userId, MobileBookingRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UnauthorizedException("Authentication required"));
+        if (user.getPhone() == null || user.getPhone().isBlank()) {
+            throw new UnauthorizedException("A mobile number is required to book from the app");
+        }
+
+        ReservationResponse reservation = reservationService.submit(new ReservationRequest(
+                request.propertyId(),
+                user.getName(),
+                user.getPhone(),
+                request.transactionReference(),
+                request.checkInDate(),
+                request.checkOutDate()));
+
+        Booking booking = bookingRepository.findById(reservation.bookingId())
+                .orElseThrow(() -> ResourceNotFoundException.of("Booking", reservation.bookingId()));
+        booking.setCustomerUser(user);
+        return toResponse(bookingRepository.save(booking));
+    }
+
+    private MobileBookingResponse toResponse(Booking booking) {
+        BigDecimal amount = booking.getAmount() != null ? booking.getAmount() : BigDecimal.ZERO;
+        BigDecimal advance = booking.getAdvanceAmount() != null ? booking.getAdvanceAmount() : BigDecimal.ZERO;
+        BigDecimal balance = amount.subtract(advance);
+        if (balance.signum() < 0) {
+            balance = BigDecimal.ZERO;
+        }
+        return new MobileBookingResponse(
+                booking.getId(),
+                booking.getBookingNumber(),
+                booking.getProperty() != null ? booking.getProperty().getId() : null,
+                booking.getProperty() != null ? booking.getProperty().getTitle() : null,
+                booking.getListingType(),
+                booking.getBookingDate(),
+                booking.getCheckInDate(),
+                booking.getCheckOutDate(),
+                booking.getStartTime(),
+                booking.getEndTime(),
+                amount,
+                advance,
+                balance,
+                booking.getDiscountAmount(),
+                booking.getGstAmount(),
+                booking.getPaymentMode(),
+                booking.getStatus(),
+                booking.getPaymentStatus(),
+                booking.getCreatedAt(),
+                booking.getModifiedAt());
+    }
+
+    /** Ordering is fixed in the repository query; client sort is ignored. */
+    private Pageable unsorted(Pageable pageable) {
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+    }
+}

@@ -1,0 +1,504 @@
+package com.bookfarmvilla.service;
+
+import com.bookfarmvilla.dto.request.CreatePayoutRequest;
+import com.bookfarmvilla.dto.request.PayoutDetailsRequest;
+import com.bookfarmvilla.dto.response.AdminPayoutResponse;
+import com.bookfarmvilla.dto.response.PageResponse;
+import com.bookfarmvilla.dto.response.PartnerEarningResponse;
+import com.bookfarmvilla.dto.response.PartnerEarningsResponse;
+import com.bookfarmvilla.dto.response.PartnerPayoutResponse;
+import com.bookfarmvilla.dto.response.PayoutDetailsResponse;
+import com.bookfarmvilla.entity.Booking;
+import com.bookfarmvilla.entity.PartnerEarning;
+import com.bookfarmvilla.entity.PayoutDetails;
+import com.bookfarmvilla.entity.PayoutRequest;
+import com.bookfarmvilla.entity.ReferralEarning;
+import com.bookfarmvilla.entity.User;
+import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.PayoutMethod;
+import com.bookfarmvilla.entity.enums.PayoutStatus;
+import com.bookfarmvilla.exception.BadRequestException;
+import com.bookfarmvilla.exception.ResourceNotFoundException;
+import com.bookfarmvilla.exception.UnauthorizedException;
+import com.bookfarmvilla.repository.PartnerEarningRepository;
+import com.bookfarmvilla.repository.PayoutDetailsRepository;
+import com.bookfarmvilla.repository.PayoutRequestRepository;
+import com.bookfarmvilla.repository.ReferralEarningRepository;
+import com.bookfarmvilla.repository.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Partner money system (mobile Slice 3).
+ *
+ * Rules: the money base is the venue amount, excluding GST and
+ * coupon/discount. Booking.amount is stored as venue - discount + GST (see
+ * BookingService.validateAmountBreakdown), so venue = amount + discount -
+ * GST. The advance split of the venue amount is 20% partner withdrawal
+ * share + 10% company commission + 10% locked. The withdrawal share opens
+ * 7 days before the booking (check-in) date at 2:00 PM IST. The locked part
+ * opens at checkout/completion + 12 hours; Booking has no checkout
+ * timestamp or partner check-out action yet, so lockedOpensAt is modelled
+ * from checkOutDate at endTime (default 11:00 AM IST, the farmhouse
+ * check-out time) + 12 hours, and availability is time-based. Cancelled
+ * bookings' earnings count towards no balance.
+ *
+ * Balances are always computed from earnings + payout requests, never
+ * stored: available = unlocked earning parts - REQUESTED payouts - PAID
+ * payouts. A FAILED payout therefore returns its amount automatically.
+ *
+ * Slice 4: available Refer &amp; Earn earnings (referral / creator coupon /
+ * listing 1%) join this same balance, and pending ones count as locked,
+ * so one payout-details + payout-request flow withdraws everything a
+ * user has earned. Cancelled bookings' referral earnings count nowhere.
+ */
+@Service
+public class PartnerMoneyService {
+
+    static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+    private static final BigDecimal WITHDRAWAL_PERCENT = new BigDecimal("20");
+    private static final BigDecimal COMMISSION_PERCENT = new BigDecimal("10");
+    private static final BigDecimal LOCKED_PERCENT = new BigDecimal("10");
+    private static final LocalTime WITHDRAWAL_OPEN_TIME = LocalTime.of(14, 0);
+    private static final LocalTime DEFAULT_CHECK_OUT_TIME = LocalTime.of(11, 0);
+
+    private final PartnerEarningRepository earningRepository;
+    private final PayoutRequestRepository payoutRepository;
+    private final PayoutDetailsRepository payoutDetailsRepository;
+    private final ReferralEarningRepository referralEarningRepository;
+    private final UserRepository userRepository;
+    private final Clock clock;
+
+    public PartnerMoneyService(PartnerEarningRepository earningRepository,
+                               PayoutRequestRepository payoutRepository,
+                               PayoutDetailsRepository payoutDetailsRepository,
+                               ReferralEarningRepository referralEarningRepository,
+                               UserRepository userRepository,
+                               Clock clock) {
+        this.earningRepository = earningRepository;
+        this.payoutRepository = payoutRepository;
+        this.payoutDetailsRepository = payoutDetailsRepository;
+        this.referralEarningRepository = referralEarningRepository;
+        this.userRepository = userRepository;
+        this.clock = clock;
+    }
+
+    /**
+     * Creates the money split for a booking whose advance payment has been
+     * confirmed. Idempotent per booking: a second call returns the existing
+     * row and changes nothing. Returns empty (no row, no error) when there
+     * is nobody to pay or nothing to split - booking has no property, the
+     * property has no assigned owner yet, the booking is cancelled, or the
+     * venue amount is not positive - so callers in the existing booking
+     * flow can never break because of the money system.
+     */
+    @Transactional
+    public Optional<PartnerEarning> createForBooking(Booking booking) {
+        if (booking == null || booking.getId() == null) {
+            return Optional.empty();
+        }
+        Optional<PartnerEarning> existing = earningRepository.findByBookingId(booking.getId());
+        if (existing.isPresent()) {
+            return existing;
+        }
+        if (booking.getStatus() == BookingStatus.CANCELLED
+                || booking.getProperty() == null
+                || booking.getProperty().getOwnerUser() == null) {
+            return Optional.empty();
+        }
+        BigDecimal venueAmount = venueAmount(booking);
+        if (venueAmount.signum() <= 0) {
+            return Optional.empty();
+        }
+
+        PartnerEarning earning = new PartnerEarning();
+        earning.setBooking(booking);
+        earning.setPartnerUser(booking.getProperty().getOwnerUser());
+        earning.setVenueAmount(venueAmount);
+        earning.setWithdrawalShareAmount(percentOf(venueAmount, WITHDRAWAL_PERCENT));
+        earning.setCommissionAmount(percentOf(venueAmount, COMMISSION_PERCENT));
+        earning.setLockedAmount(percentOf(venueAmount, LOCKED_PERCENT));
+        earning.setWithdrawalOpensAt(withdrawalOpensAt(booking));
+        earning.setLockedOpensAt(lockedOpensAt(booking));
+        return Optional.of(earningRepository.save(earning));
+    }
+
+    @Transactional(readOnly = true)
+    public PartnerEarningsResponse getEarnings(String userId, Pageable pageable) {
+        Instant now = Instant.now(clock);
+        Balance balance = balance(userId, now);
+        Page<PartnerEarning> page = earningRepository.findByPartnerUserId(userId, unsorted(pageable));
+        return new PartnerEarningsResponse(
+                balance.available(),
+                balance.locked(),
+                balance.paid(),
+                balance.pending(),
+                balance.totalEarning(),
+                balance.totalCommission(),
+                PageResponse.from(page.map(earning -> toEarningResponse(earning, now))));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<PartnerPayoutResponse> listOwnPayouts(String userId, Pageable pageable) {
+        Page<PayoutRequest> page = payoutRepository.findByUserId(userId, unsorted(pageable));
+        return PageResponse.from(page.map(this::toPartnerPayoutResponse));
+    }
+
+    /**
+     * Requests a payout from the available balance. The user row is locked
+     * first so simultaneous requests from the same partner serialize and
+     * cannot both pass the balance check (no overdraw). Destination details
+     * are snapshotted from the partner's saved payout details.
+     */
+    @Transactional
+    public PartnerPayoutResponse requestPayout(String userId, CreatePayoutRequest request) {
+        User user = userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new UnauthorizedException("Authentication required"));
+        BigDecimal amount = request.amount().setScale(2, RoundingMode.HALF_UP);
+        if (amount.signum() <= 0) {
+            throw new BadRequestException("Amount must be more than zero");
+        }
+        PayoutDetails details = payoutDetailsRepository.findByUserId(userId)
+                .orElseThrow(() -> new BadRequestException(
+                        "Add your payout details (bank account or UPI) before requesting a payout"));
+        BigDecimal available = balance(userId, Instant.now(clock)).available();
+        if (amount.compareTo(available) > 0) {
+            throw new BadRequestException(
+                    "Amount is more than your available balance of " + available.toPlainString());
+        }
+
+        PayoutRequest payout = new PayoutRequest();
+        payout.setUser(user);
+        payout.setAmount(amount);
+        payout.setMethod(details.getMethod());
+        payout.setAccountHolderName(details.getAccountHolderName());
+        payout.setAccountNumber(details.getAccountNumber());
+        payout.setIfsc(details.getIfsc());
+        payout.setUpiId(details.getUpiId());
+        payout.setStatus(PayoutStatus.REQUESTED);
+        return toPartnerPayoutResponse(payoutRepository.save(payout));
+    }
+
+    @Transactional(readOnly = true)
+    public PayoutDetailsResponse getPayoutDetails(String userId) {
+        return payoutDetailsRepository.findByUserId(userId)
+                .map(this::toPayoutDetailsResponse)
+                .orElseGet(() -> new PayoutDetailsResponse(false, null, null, null, null, null, null));
+    }
+
+    @Transactional
+    public PayoutDetailsResponse savePayoutDetails(String userId, PayoutDetailsRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UnauthorizedException("Authentication required"));
+        PayoutDetails details = payoutDetailsRepository.findByUserId(userId)
+                .orElseGet(PayoutDetails::new);
+        details.setUser(user);
+        applyPayoutDetails(details, request);
+        return toPayoutDetailsResponse(payoutDetailsRepository.save(details));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AdminPayoutResponse> listPayoutsForAdmin(PayoutStatus status, Pageable pageable) {
+        Page<PayoutRequest> page = status == null
+                ? payoutRepository.findAllForAdmin(unsorted(pageable))
+                : payoutRepository.findByStatusForAdmin(status, unsorted(pageable));
+        return PageResponse.from(page.map(this::toAdminPayoutResponse));
+    }
+
+    @Transactional
+    public AdminPayoutResponse markPaid(String payoutId, String adminUserId, String remark) {
+        PayoutRequest payout = getRequestedPayoutForUpdate(payoutId);
+        payout.setStatus(PayoutStatus.PAID);
+        payout.setRemark(blankToNull(remark));
+        payout.setProcessedByUser(adminUser(adminUserId));
+        payout.setProcessedAt(Instant.now(clock));
+        return toAdminPayoutResponse(payoutRepository.save(payout));
+    }
+
+    /**
+     * Marks a payout FAILED. Remark is compulsory (the partner sees why).
+     * The amount returns to the partner's available balance automatically,
+     * because only REQUESTED and PAID payouts deduct from it.
+     */
+    @Transactional
+    public AdminPayoutResponse markFailed(String payoutId, String adminUserId, String remark) {
+        if (remark == null || remark.isBlank()) {
+            throw new BadRequestException("Remark is required when a payout fails");
+        }
+        PayoutRequest payout = getRequestedPayoutForUpdate(payoutId);
+        payout.setStatus(PayoutStatus.FAILED);
+        payout.setRemark(remark.trim());
+        payout.setProcessedByUser(adminUser(adminUserId));
+        payout.setProcessedAt(Instant.now(clock));
+        return toAdminPayoutResponse(payoutRepository.save(payout));
+    }
+
+    private PayoutRequest getRequestedPayoutForUpdate(String payoutId) {
+        PayoutRequest payout = payoutRepository.findByIdForUpdate(payoutId)
+                .orElseThrow(() -> ResourceNotFoundException.of("PayoutRequest", payoutId));
+        if (payout.getStatus() != PayoutStatus.REQUESTED) {
+            throw new BadRequestException(
+                    "Only a REQUESTED payout can be processed; this payout is already " + payout.getStatus());
+        }
+        return payout;
+    }
+
+    private User adminUser(String adminUserId) {
+        return userRepository.findById(adminUserId)
+                .orElseThrow(() -> new UnauthorizedException("Authentication required"));
+    }
+
+    private void applyPayoutDetails(PayoutDetails details, PayoutDetailsRequest request) {
+        if (request.method() == null) {
+            throw new BadRequestException("Payout method is required");
+        }
+        details.setMethod(request.method());
+        if (request.method() == PayoutMethod.BANK) {
+            String holderName = requireText(request.accountHolderName(), "Account holder name is required");
+            String accountNumber = requireText(request.accountNumber(), "Account number is required")
+                    .replace(" ", "");
+            if (!accountNumber.matches("[0-9]{6,34}")) {
+                throw new BadRequestException("Account number must be 6 to 34 digits");
+            }
+            String ifsc = requireText(request.ifsc(), "IFSC is required").toUpperCase();
+            if (!ifsc.matches("[A-Z]{4}0[A-Z0-9]{6}")) {
+                throw new BadRequestException("IFSC is not valid");
+            }
+            details.setAccountHolderName(holderName);
+            details.setAccountNumber(accountNumber);
+            details.setIfsc(ifsc);
+            details.setUpiId(null);
+        } else {
+            String upiId = requireText(request.upiId(), "UPI id is required");
+            if (!upiId.matches("[A-Za-z0-9._-]{2,}@[A-Za-z]{2,}")) {
+                throw new BadRequestException("UPI id is not valid");
+            }
+            details.setAccountHolderName(blankToNull(request.accountHolderName()));
+            details.setAccountNumber(null);
+            details.setIfsc(null);
+            details.setUpiId(upiId);
+        }
+    }
+
+    private Balance balance(String userId, Instant now) {
+        BigDecimal unlocked = BigDecimal.ZERO;
+        BigDecimal locked = BigDecimal.ZERO;
+        BigDecimal totalEarning = BigDecimal.ZERO;
+        BigDecimal totalCommission = BigDecimal.ZERO;
+        List<PartnerEarning> earnings = earningRepository.findByPartnerUserId(userId);
+        for (PartnerEarning earning : earnings) {
+            if (earning.getBooking() != null
+                    && earning.getBooking().getStatus() == BookingStatus.CANCELLED) {
+                continue;
+            }
+            totalEarning = totalEarning
+                    .add(earning.getWithdrawalShareAmount())
+                    .add(earning.getLockedAmount());
+            totalCommission = totalCommission.add(earning.getCommissionAmount());
+            if (!now.isBefore(earning.getWithdrawalOpensAt())) {
+                unlocked = unlocked.add(earning.getWithdrawalShareAmount());
+            } else {
+                locked = locked.add(earning.getWithdrawalShareAmount());
+            }
+            if (!now.isBefore(earning.getLockedOpensAt())) {
+                unlocked = unlocked.add(earning.getLockedAmount());
+            } else {
+                locked = locked.add(earning.getLockedAmount());
+            }
+        }
+        for (ReferralEarning earning : referralEarningRepository.findByEarnerUserId(userId)) {
+            if (earning.isCancelled()) {
+                continue;
+            }
+            totalEarning = totalEarning.add(earning.getAmount());
+            if (earning.isAvailableAt(now)) {
+                unlocked = unlocked.add(earning.getAmount());
+            } else {
+                locked = locked.add(earning.getAmount());
+            }
+        }
+        BigDecimal paid = BigDecimal.ZERO;
+        BigDecimal pending = BigDecimal.ZERO;
+        for (PayoutRequest payout : payoutRepository.findByUserId(userId)) {
+            if (payout.getStatus() == PayoutStatus.PAID) {
+                paid = paid.add(payout.getAmount());
+            } else if (payout.getStatus() == PayoutStatus.REQUESTED) {
+                pending = pending.add(payout.getAmount());
+            }
+            // FAILED deducts nothing: its amount is back in available.
+        }
+        return new Balance(unlocked.subtract(paid).subtract(pending),
+                locked, paid, pending, totalEarning, totalCommission);
+    }
+
+    /** Venue amount excluding GST and coupon/discount: amount + discount - GST. */
+    private BigDecimal venueAmount(Booking booking) {
+        BigDecimal amount = nullToZero(booking.getAmount());
+        BigDecimal discount = nullToZero(booking.getDiscountAmount());
+        BigDecimal gst = nullToZero(booking.getGstAmount());
+        return amount.add(discount).subtract(gst).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal percentOf(BigDecimal base, BigDecimal percent) {
+        return base.multiply(percent)
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    }
+
+    /** 7 days before the booking (check-in) date, 2:00 PM IST. */
+    private Instant withdrawalOpensAt(Booking booking) {
+        LocalDate bookingDate = booking.getCheckInDate() != null
+                ? booking.getCheckInDate()
+                : booking.getBookingDate();
+        return bookingDate.minusDays(7).atTime(WITHDRAWAL_OPEN_TIME).atZone(IST).toInstant();
+    }
+
+    /**
+     * Checkout/completion + 12 hours, modelled from checkOutDate at endTime
+     * (default 11:00 AM IST) because Booking has no checkout timestamp yet.
+     */
+    private Instant lockedOpensAt(Booking booking) {
+        LocalDate checkOutDate = booking.getCheckOutDate() != null
+                ? booking.getCheckOutDate()
+                : (booking.getCheckInDate() != null ? booking.getCheckInDate() : booking.getBookingDate());
+        LocalTime checkOutTime = booking.getEndTime() != null
+                ? booking.getEndTime()
+                : DEFAULT_CHECK_OUT_TIME;
+        return checkOutDate.atTime(checkOutTime).atZone(IST).plusHours(12).toInstant();
+    }
+
+    private PartnerEarningResponse toEarningResponse(PartnerEarning earning, Instant now) {
+        Booking booking = earning.getBooking();
+        boolean cancelled = booking != null && booking.getStatus() == BookingStatus.CANCELLED;
+        return new PartnerEarningResponse(
+                earning.getId(),
+                booking != null ? booking.getId() : null,
+                booking != null ? booking.getBookingNumber() : null,
+                booking != null && booking.getProperty() != null ? booking.getProperty().getId() : null,
+                booking != null && booking.getProperty() != null ? booking.getProperty().getTitle() : null,
+                booking != null ? booking.getStatus() : null,
+                earning.getVenueAmount(),
+                earning.getWithdrawalShareAmount(),
+                earning.getCommissionAmount(),
+                earning.getLockedAmount(),
+                earning.getWithdrawalOpensAt(),
+                earning.getLockedOpensAt(),
+                !cancelled && !now.isBefore(earning.getWithdrawalOpensAt()),
+                !cancelled && !now.isBefore(earning.getLockedOpensAt()),
+                earning.getCreatedAt());
+    }
+
+    private PartnerPayoutResponse toPartnerPayoutResponse(PayoutRequest payout) {
+        return new PartnerPayoutResponse(
+                payout.getId(),
+                payout.getAmount(),
+                payout.getMethod(),
+                payout.getAccountHolderName(),
+                maskAccountNumber(payout.getAccountNumber()),
+                payout.getIfsc(),
+                maskUpiId(payout.getUpiId()),
+                payout.getStatus(),
+                payout.getRemark(),
+                payout.getProcessedAt(),
+                payout.getCreatedAt(),
+                payout.getModifiedAt());
+    }
+
+    private AdminPayoutResponse toAdminPayoutResponse(PayoutRequest payout) {
+        User user = payout.getUser();
+        return new AdminPayoutResponse(
+                payout.getId(),
+                user != null ? user.getId() : null,
+                user != null ? user.getName() : null,
+                user != null ? user.getPhone() : null,
+                payout.getAmount(),
+                payout.getMethod(),
+                payout.getAccountHolderName(),
+                payout.getAccountNumber(),
+                payout.getIfsc(),
+                payout.getUpiId(),
+                payout.getStatus(),
+                payout.getRemark(),
+                payout.getProcessedByUser() != null ? payout.getProcessedByUser().getId() : null,
+                payout.getProcessedAt(),
+                payout.getCreatedAt(),
+                payout.getModifiedAt());
+    }
+
+    private PayoutDetailsResponse toPayoutDetailsResponse(PayoutDetails details) {
+        return new PayoutDetailsResponse(
+                true,
+                details.getMethod(),
+                details.getAccountHolderName(),
+                maskAccountNumber(details.getAccountNumber()),
+                details.getIfsc(),
+                maskUpiId(details.getUpiId()),
+                details.getModifiedAt());
+    }
+
+    /** "123456789012" -> "****9012". Short values are fully masked. */
+    static String maskAccountNumber(String accountNumber) {
+        if (accountNumber == null || accountNumber.isBlank()) {
+            return null;
+        }
+        String trimmed = accountNumber.trim();
+        if (trimmed.length() <= 4) {
+            return "****";
+        }
+        return "****" + trimmed.substring(trimmed.length() - 4);
+    }
+
+    /** "partner.name@okhdfc" -> "pa***@okhdfc". */
+    static String maskUpiId(String upiId) {
+        if (upiId == null || upiId.isBlank()) {
+            return null;
+        }
+        String trimmed = upiId.trim();
+        int at = trimmed.indexOf('@');
+        if (at <= 2) {
+            return "***" + (at >= 0 ? trimmed.substring(at) : "");
+        }
+        return trimmed.substring(0, 2) + "***" + trimmed.substring(at);
+    }
+
+    private String requireText(String value, String message) {
+        if (value == null || value.isBlank()) {
+            throw new BadRequestException(message);
+        }
+        return value.trim();
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private BigDecimal nullToZero(BigDecimal value) {
+        return value != null ? value : BigDecimal.ZERO;
+    }
+
+    /** Ordering is fixed in the repository query; client sort is ignored. */
+    private Pageable unsorted(Pageable pageable) {
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+    }
+
+    private record Balance(
+            BigDecimal available,
+            BigDecimal locked,
+            BigDecimal paid,
+            BigDecimal pending,
+            BigDecimal totalEarning,
+            BigDecimal totalCommission) {
+    }
+}

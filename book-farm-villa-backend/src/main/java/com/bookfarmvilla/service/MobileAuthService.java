@@ -1,0 +1,150 @@
+package com.bookfarmvilla.service;
+
+import com.bookfarmvilla.config.JwtUtil;
+import com.bookfarmvilla.dto.request.MobileOtpRequest;
+import com.bookfarmvilla.dto.request.MobileOtpVerifyRequest;
+import com.bookfarmvilla.dto.response.AuthResponse;
+import com.bookfarmvilla.dto.response.MobileOtpResponse;
+import com.bookfarmvilla.entity.User;
+import com.bookfarmvilla.entity.enums.Role;
+import com.bookfarmvilla.exception.BadRequestException;
+import com.bookfarmvilla.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.Period;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Mobile OTP login for the app, reusing the existing users table and JWT.
+ *
+ * Demo phase: the OTP is a fixed code from configuration
+ * (app.mobile.otp.demo-code, default 1234). Before real launch this must be
+ * replaced with a random code sent over WhatsApp/SMS and the demo code
+ * removed. No existing website auth behaviour is changed.
+ */
+@Service
+public class MobileAuthService {
+
+    static final Duration OTP_TTL = Duration.ofMinutes(5);
+    static final int MAX_VERIFY_ATTEMPTS = 5;
+    static final int MAX_REQUESTS_PER_WINDOW = 5;
+    static final Duration REQUEST_WINDOW = Duration.ofMinutes(10);
+
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtUtil jwtUtil;
+    private final String demoCode;
+    private final Clock clock;
+
+    private final ConcurrentHashMap<String, OtpChallenge> challenges = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, RequestWindow> requestWindows = new ConcurrentHashMap<>();
+
+    public MobileAuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            JwtUtil jwtUtil,
+            @Value("${app.mobile.otp.demo-code:1234}") String demoCode) {
+        this(userRepository, passwordEncoder, jwtUtil, demoCode, Clock.systemUTC());
+    }
+
+    MobileAuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            JwtUtil jwtUtil,
+            String demoCode,
+            Clock clock) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtUtil = jwtUtil;
+        this.demoCode = demoCode;
+        this.clock = clock;
+    }
+
+    public MobileOtpResponse requestOtp(MobileOtpRequest request) {
+        String phone = normalizePhone(request.phone());
+        Instant now = clock.instant();
+
+        RequestWindow window = requestWindows.compute(phone, (key, existing) -> {
+            if (existing == null || now.isAfter(existing.startedAt.plus(REQUEST_WINDOW))) {
+                return new RequestWindow(now, 1);
+            }
+            return new RequestWindow(existing.startedAt, existing.count + 1);
+        });
+        if (window.count > MAX_REQUESTS_PER_WINDOW) {
+            throw new BadRequestException("Too many OTP requests. Please try again later.");
+        }
+
+        challenges.put(phone, new OtpChallenge(now.plus(OTP_TTL), 0));
+        return new MobileOtpResponse(
+                "OTP sent. Demo mode: use the demo OTP shown in the app.",
+                OTP_TTL.toSeconds(),
+                true);
+    }
+
+    @Transactional
+    public AuthResponse verifyOtp(MobileOtpVerifyRequest request) {
+        String phone = normalizePhone(request.phone());
+        Instant now = clock.instant();
+
+        OtpChallenge challenge = challenges.get(phone);
+        if (challenge == null || now.isAfter(challenge.expiresAt)) {
+            challenges.remove(phone);
+            throw new BadCredentialsException("OTP expired. Please request a new OTP.");
+        }
+        if (challenge.attempts >= MAX_VERIFY_ATTEMPTS) {
+            challenges.remove(phone);
+            throw new BadCredentialsException("Too many wrong attempts. Please request a new OTP.");
+        }
+        if (!demoCode.equals(request.otp() == null ? "" : request.otp().trim())) {
+            challenges.put(phone, new OtpChallenge(challenge.expiresAt, challenge.attempts + 1));
+            throw new BadCredentialsException("Incorrect OTP. Please try again.");
+        }
+        challenges.remove(phone);
+
+        User user = userRepository.findByPhone(phone).orElseGet(() -> createMobileUser(phone, request));
+        String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
+        return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole());
+    }
+
+    private User createMobileUser(String phone, MobileOtpVerifyRequest request) {
+        if (request.dateOfBirth() != null
+                && Period.between(request.dateOfBirth(), LocalDate.now(clock)).getYears() < 18) {
+            throw new BadRequestException("You must be 18 or older to create an account.");
+        }
+        User user = new User();
+        user.setName(request.name() == null || request.name().isBlank() ? "Guest" : request.name().trim());
+        // Placeholder unique email: the users table requires one. Real email
+        // can be collected later; this address is never mailed to.
+        user.setEmail(phone + "@mobile.bookfarmvilla.local");
+        user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
+        user.setPhone(phone);
+        user.setRole(Role.GUEST);
+        return userRepository.save(user);
+    }
+
+    static String normalizePhone(String phone) {
+        String digits = phone == null ? "" : phone.replaceAll("\\D", "");
+        if (digits.length() == 12 && digits.startsWith("91")) {
+            digits = digits.substring(2);
+        }
+        if (!digits.matches("^[6-9][0-9]{9}$")) {
+            throw new BadRequestException("Enter a valid 10-digit mobile number.");
+        }
+        return digits;
+    }
+
+    private record OtpChallenge(Instant expiresAt, int attempts) {
+    }
+
+    private record RequestWindow(Instant startedAt, int count) {
+    }
+}

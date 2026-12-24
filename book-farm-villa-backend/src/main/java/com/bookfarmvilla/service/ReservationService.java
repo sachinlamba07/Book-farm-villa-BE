@@ -26,7 +26,7 @@ import java.util.List;
 @Service
 public class ReservationService {
 
-    private static final BigDecimal ADVANCE_PERCENTAGE = new BigDecimal("30");
+    private static final BigDecimal ADVANCE_PERCENTAGE = new BigDecimal("40");
     private static final BigDecimal ROUNDING_UNIT = new BigDecimal("100");
 
     private final PropertyRepository propertyRepository;

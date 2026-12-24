@@ -11,6 +11,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
@@ -77,6 +78,28 @@ public class Property extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private ListingStatus status = ListingStatus.ACTIVE;
+
+    /**
+     * Optional link to the property owner's login (mobile app Partner Mode).
+     * Nullable/additive: existing website listings keep this null until the
+     * team assigns an owner.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_user_id")
+    private User ownerUser;
+
+    /**
+     * Listing referrer who listed this property (mobile Slice 4): earns 1%
+     * of the venue amount on every booking. Attached by admin only.
+     * Nullable/additive; phone is kept for a listing partner who has not
+     * signed up yet.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "listing_referrer_user_id")
+    private User listingReferrerUser;
+
+    @Column(name = "listing_referrer_phone", length = 20)
+    private String listingReferrerPhone;
 
     @OneToMany(mappedBy = "property", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("isPrimary DESC")
