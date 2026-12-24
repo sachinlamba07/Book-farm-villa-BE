@@ -9,6 +9,7 @@ import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.Role;
 import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -48,6 +49,7 @@ public class MobileAuthService {
     private final ConcurrentHashMap<String, OtpChallenge> challenges = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, RequestWindow> requestWindows = new ConcurrentHashMap<>();
 
+    @Autowired
     public MobileAuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
