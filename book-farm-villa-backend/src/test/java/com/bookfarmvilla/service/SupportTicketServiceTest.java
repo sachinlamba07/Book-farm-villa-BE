@@ -60,6 +60,9 @@ class SupportTicketServiceTest {
     @Mock
     private Clock clock;
 
+    @Mock
+    private PushNotificationService pushNotificationService;
+
     @InjectMocks
     private SupportTicketService service;
 

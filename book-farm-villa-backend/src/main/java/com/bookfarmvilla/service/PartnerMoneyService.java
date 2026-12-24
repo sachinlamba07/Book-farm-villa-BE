@@ -81,19 +81,22 @@ public class PartnerMoneyService {
     private final ReferralEarningRepository referralEarningRepository;
     private final UserRepository userRepository;
     private final Clock clock;
+    private final PushNotificationService pushNotificationService;
 
     public PartnerMoneyService(PartnerEarningRepository earningRepository,
                                PayoutRequestRepository payoutRepository,
                                PayoutDetailsRepository payoutDetailsRepository,
                                ReferralEarningRepository referralEarningRepository,
                                UserRepository userRepository,
-                               Clock clock) {
+                               Clock clock,
+                               PushNotificationService pushNotificationService) {
         this.earningRepository = earningRepository;
         this.payoutRepository = payoutRepository;
         this.payoutDetailsRepository = payoutDetailsRepository;
         this.referralEarningRepository = referralEarningRepository;
         this.userRepository = userRepository;
         this.clock = clock;
+        this.pushNotificationService = pushNotificationService;
     }
 
     /**
@@ -225,7 +228,13 @@ public class PartnerMoneyService {
         payout.setRemark(blankToNull(remark));
         payout.setProcessedByUser(adminUser(adminUserId));
         payout.setProcessedAt(Instant.now(clock));
-        return toAdminPayoutResponse(payoutRepository.save(payout));
+        PayoutRequest saved = payoutRepository.save(payout);
+        pushNotificationService.notifyUser(saved.getUser().getId(),
+                "Payout sent",
+                "Your payout of Rs. " + saved.getAmount().stripTrailingZeros().toPlainString()
+                        + " has been sent.",
+                java.util.Map.of("type", "PAYOUT_PAID", "payoutId", saved.getId()));
+        return toAdminPayoutResponse(saved);
     }
 
     /**
@@ -243,7 +252,13 @@ public class PartnerMoneyService {
         payout.setRemark(remark.trim());
         payout.setProcessedByUser(adminUser(adminUserId));
         payout.setProcessedAt(Instant.now(clock));
-        return toAdminPayoutResponse(payoutRepository.save(payout));
+        PayoutRequest saved = payoutRepository.save(payout);
+        pushNotificationService.notifyUser(saved.getUser().getId(),
+                "Payout could not be sent",
+                "Your payout could not be sent: " + saved.getRemark()
+                        + " The amount is back in your available balance.",
+                java.util.Map.of("type", "PAYOUT_FAILED", "payoutId", saved.getId()));
+        return toAdminPayoutResponse(saved);
     }
 
     private PayoutRequest getRequestedPayoutForUpdate(String payoutId) {

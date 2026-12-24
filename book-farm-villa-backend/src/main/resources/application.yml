@@ -59,6 +59,10 @@ app:
     upi-vpa: ${UPI_VPA:krnarender@ptyes}
     upi-payee-name: ${UPI_PAYEE_NAME:BookFarmVilla Sachin}
   notifications:
+    # Firebase service-account JSON for mobile push (FCM). Set only as
+    # server env var FIREBASE_SERVICE_ACCOUNT_JSON; never commit the value.
+    # Empty = push sending safely disabled, everything else works.
+    firebase-service-account-json: ${FIREBASE_SERVICE_ACCOUNT_JSON:}
     email-to: ${EMAIL_TO:info@bookfarmvilla.com}
     email-from: ${EMAIL_FROM:}
     resend-api-key: ${RESEND_API_KEY:}

@@ -310,3 +310,35 @@ Still to do before/at launch:
   blocked on assistant VM; server `mvn test` still owed.
 - Needs: Nitin push bundle, Sachin deploy, then Partner Mode submit ->
   Admin Waiting for Approval -> Approve -> live on website + app.
+
+## Update 2026-12-24 night — Push notifications (FCM)
+
+- New table `device_tokens` (V24): one row per device FCM token, unique
+  token, belongs to one user; re-registering after another login moves it.
+- `POST /api/mobile/notifications/token` (JWT): app registers its FCM
+  token after login (`appbackend299/ApiClient.kt`; MainActivity already
+  fetched/stored the token, the old `sendFcmToken` stub now sends it, and
+  OTP verify re-registers the saved token).
+- `PushNotificationService`: FCM HTTP v1 with the existing app channel
+  `bookfarmvilla_alerts_v2`, HIGH priority, data payload with `type` +
+  id. No new dependency (JDK RS256 JWT -> OAuth2 -> FCM v1). Dead tokens
+  (404/UNREGISTERED) are deleted.
+- Events: booking confirmed (admin `confirmPayment`, first time only) ->
+  customer "Booking confirmed" + property owner "New booking received";
+  mobile booking created -> property owner "New booking received";
+  support ticket In Progress / Resolved -> ticket owner; payout Paid /
+  Failed (with remark) -> partner.
+- Config: `FIREBASE_SERVICE_ACCOUNT_JSON` server env var only
+  (`app.notifications.firebase-service-account-json` placeholder in
+  application.yml). Empty = sending is a safe no-op with a warning log;
+  booking/ticket/payout flows are unaffected. The JSON value must never
+  be committed or sent in chat.
+- Tests: `PushNotificationServiceTest` (register, token moves user,
+  unknown user rejected, no-config no-op); existing service tests updated
+  with the new constructor dependency. NOT run — Maven Central blocked
+  on assistant VM; server `mvn test` still owed.
+- Needs: Sachin set `FIREBASE_SERVICE_ACCOUNT_JSON` on the server (from
+  Firebase console > Project settings > Service accounts, same project
+  as the app's google-services.json) + deploy latest
+  `feature/mobile-app-backend`; Nitin paste `appbackend299/ApiClient.kt`,
+  login once (token registers), then test booking/ticket/payout pushes.

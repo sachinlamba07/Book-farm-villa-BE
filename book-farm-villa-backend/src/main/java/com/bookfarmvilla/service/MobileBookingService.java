@@ -39,13 +39,16 @@ public class MobileBookingService {
     private final BookingRepository bookingRepository;
     private final UserRepository userRepository;
     private final ReservationService reservationService;
+    private final PushNotificationService pushNotificationService;
 
     public MobileBookingService(BookingRepository bookingRepository,
                                 UserRepository userRepository,
-                                ReservationService reservationService) {
+                                ReservationService reservationService,
+                                PushNotificationService pushNotificationService) {
         this.bookingRepository = bookingRepository;
         this.userRepository = userRepository;
         this.reservationService = reservationService;
+        this.pushNotificationService = pushNotificationService;
     }
 
     @Transactional(readOnly = true)
@@ -80,7 +83,17 @@ public class MobileBookingService {
         Booking booking = bookingRepository.findById(reservation.bookingId())
                 .orElseThrow(() -> ResourceNotFoundException.of("Booking", reservation.bookingId()));
         booking.setCustomerUser(user);
-        return toResponse(bookingRepository.save(booking));
+        Booking saved = bookingRepository.save(booking);
+        // Push to the property owner: a new booking request has come in
+        // (advance verification/confirmation still happens in admin).
+        if (saved.getProperty() != null && saved.getProperty().getOwnerUser() != null) {
+            pushNotificationService.notifyUser(saved.getProperty().getOwnerUser().getId(),
+                    "New booking received",
+                    "A new booking request has come in for "
+                            + saved.getProperty().getTitle() + ".",
+                    java.util.Map.of("type", "NEW_BOOKING", "bookingId", saved.getId()));
+        }
+        return toResponse(saved);
     }
 
     private MobileBookingResponse toResponse(Booking booking) {

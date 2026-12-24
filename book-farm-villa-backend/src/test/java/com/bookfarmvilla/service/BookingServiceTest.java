@@ -42,6 +42,15 @@ class BookingServiceTest {
     @Mock
     private BookingNumberService bookingNumberService;
 
+    @Mock
+    private PartnerMoneyService partnerMoneyService;
+
+    @Mock
+    private MobileReferralService mobileReferralService;
+
+    @Mock
+    private PushNotificationService pushNotificationService;
+
     @InjectMocks
     private BookingService bookingService;
 

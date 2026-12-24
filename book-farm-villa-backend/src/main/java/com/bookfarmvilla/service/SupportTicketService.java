@@ -62,15 +62,18 @@ public class SupportTicketService {
     private final BookingRepository bookingRepository;
     private final UserRepository userRepository;
     private final Clock clock;
+    private final PushNotificationService pushNotificationService;
 
     public SupportTicketService(SupportTicketRepository ticketRepository,
                                 BookingRepository bookingRepository,
                                 UserRepository userRepository,
-                                Clock clock) {
+                                Clock clock,
+                                PushNotificationService pushNotificationService) {
         this.ticketRepository = ticketRepository;
         this.bookingRepository = bookingRepository;
         this.userRepository = userRepository;
         this.clock = clock;
+        this.pushNotificationService = pushNotificationService;
     }
 
     @Transactional
@@ -146,7 +149,12 @@ public class SupportTicketService {
                     "Ticket is already resolved; it can only be reopened by the customer/partner");
         }
         ticket.setStatus(SupportTicketStatus.IN_PROGRESS);
-        return toAdminResponse(ticketRepository.save(ticket));
+        SupportTicket saved = ticketRepository.save(ticket);
+        pushNotificationService.notifyUser(saved.getUser().getId(),
+                "Support update",
+                "Our team is working on your support request.",
+                java.util.Map.of("type", "SUPPORT_TICKET", "ticketId", saved.getId()));
+        return toAdminResponse(saved);
     }
 
     /**
@@ -166,7 +174,12 @@ public class SupportTicketService {
         ticket.setResolvedAt(Instant.now(clock));
         ticket.setResolvedByUser(admin);
         ticket.setResolvedByName(admin.getName());
-        return toAdminResponse(ticketRepository.save(ticket));
+        SupportTicket saved = ticketRepository.save(ticket);
+        pushNotificationService.notifyUser(saved.getUser().getId(),
+                "Support request resolved",
+                "Your support request has been resolved. Open the app to see it.",
+                java.util.Map.of("type", "SUPPORT_TICKET", "ticketId", saved.getId()));
+        return toAdminResponse(saved);
     }
 
     /**
