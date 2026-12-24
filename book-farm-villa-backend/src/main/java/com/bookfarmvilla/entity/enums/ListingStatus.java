@@ -5,5 +5,9 @@ package com.bookfarmvilla.entity.enums;
  */
 public enum ListingStatus {
     ACTIVE,
-    INACTIVE
+    INACTIVE,
+    /** Partner-submitted listing waiting for team approval (mobile app). */
+    PENDING_APPROVAL,
+    /** Partner-submitted listing rejected by the team; data is retained. */
+    REJECTED
 }

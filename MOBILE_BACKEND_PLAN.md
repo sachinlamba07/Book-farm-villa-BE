@@ -56,6 +56,26 @@ view that hides contact details, with pagination, filters, and caching.
 | `GET /api/admin/support/tickets?status=&mode=` | Admin support queue with raiser name/phone | ADMIN/STAFF |
 | `POST /api/admin/support/tickets/{id}/in-progress` | RECEIVED -> IN_PROGRESS | ADMIN/STAFF |
 | `POST /api/admin/support/tickets/{id}/resolved` | -> RESOLVED, records resolving admin id + name | ADMIN/STAFF |
+| `GET /admin` | Backend-served Admin page (static `admin.html`, navy/purple, US English); login via existing `POST /api/auth/login`, ADMIN role only in the page, every data API enforces its role server-side; no frontend-repo change needed | Page shell public, data ADMIN |
+| `GET /api/admin/properties/waiting` | Waiting-for-approval queue (`PENDING_APPROVAL` listings) | ADMIN only |
+| `POST /api/admin/properties/{id}/approve` | Approve waiting listing -> `ACTIVE` (website + app) | ADMIN only |
+| `POST /api/admin/properties/{id}/reject` | Reject waiting listing -> `REJECTED`, data retained | ADMIN only |
+
+## Admin page (2026-12-24)
+
+`GET /admin` serves `static/admin.html` from the backend itself, so the
+website frontend repo needs no change. Sections: Dashboard (existing
+`/api/admin/stats` + waiting/new-ticket/payout-request counts), Waiting
+Approval, Bookings (existing `/api/bookings`), Support Tickets (existing
+admin ticket APIs; cancellation tickets highlighted; Received -> In
+Progress -> Resolved), Payouts (existing admin payout APIs; Mark Paid /
+Mark Failed with in-page modal, default reason chips + custom remark,
+remark compulsory for Failed), All Properties (existing `/api/properties`
+staff view). `ListingStatus` gained `PENDING_APPROVAL` and `REJECTED`
+(status column is VARCHAR(20), no migration needed; existing
+ACTIVE/INACTIVE rows unchanged). Partner add-property (later slice) must
+create listings as `PENDING_APPROVAL` so they land in Waiting Approval.
+Token is kept in sessionStorage only; password is never stored.
 
 ## Database reuse
 

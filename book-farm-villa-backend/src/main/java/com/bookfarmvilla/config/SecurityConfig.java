@@ -89,6 +89,9 @@ public class SecurityConfig {
                                 "/api/referral/banner", "/api/referral/strategy", "/api/referral/policy")
                         .permitAll()
 
+                        // Backend-served Admin page shell (data APIs still enforce ADMIN)
+                        .requestMatchers(HttpMethod.GET, "/admin", "/admin.html").permitAll()
+
                         // Docs and health
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
