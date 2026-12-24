@@ -1,6 +1,7 @@
 package com.bookfarmvilla.repository;
 
 import com.bookfarmvilla.dto.response.PropertyCardAmenityRow;
+import com.bookfarmvilla.dto.response.PropertyDetailSummaryRow;
 import com.bookfarmvilla.dto.response.PropertyTypeCountRow;
 import com.bookfarmvilla.entity.Property;
 import org.springframework.data.domain.Page;
@@ -15,6 +16,18 @@ import java.util.Optional;
 
 public interface PropertyRepository extends JpaRepository<Property, String>, JpaSpecificationExecutor<Property> {
     Optional<Property> findBySlug(String slug);
+
+    @Query("""
+            select new com.bookfarmvilla.dto.response.PropertyDetailSummaryRow(
+                p.id, p.slug, p.title, p.description, p.type, p.address, p.city,
+                p.latitude, p.longitude, p.startingPrice, p.endingPrice, p.capacity,
+                p.status, p.ratingAverage, p.ratingCount, p.createdAt, p.modifiedAt)
+            from Property p
+            where p.id = :identifier or p.slug = :identifier
+            """)
+    Optional<PropertyDetailSummaryRow> findDetailSummaryByIdentifier(
+            @Param("identifier") String identifier
+    );
 
     /** Mobile Partner Mode: only properties owned by the logged-in partner. */
     @Query("select property from Property property where property.ownerUser.id = :ownerUserId order by property.createdAt desc")

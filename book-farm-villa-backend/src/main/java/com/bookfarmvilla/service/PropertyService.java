@@ -3,6 +3,7 @@ package com.bookfarmvilla.service;
 import com.bookfarmvilla.dto.request.PropertyRequest;
 import com.bookfarmvilla.dto.response.PageResponse;
 import com.bookfarmvilla.dto.response.EffectiveFlashSaleResponse;
+import com.bookfarmvilla.dto.response.PropertyDetailSummaryRow;
 import com.bookfarmvilla.dto.response.PropertyImageResponse;
 import com.bookfarmvilla.dto.response.PropertyResponse;
 import com.bookfarmvilla.dto.response.PropertyV2Response;
@@ -104,6 +105,23 @@ public class PropertyService {
     public PropertyResponse findById(String id) {
         Property property = getOrThrow(id);
         return toResponse(property, resolveEffectiveSale(property));
+    }
+
+    @Transactional(readOnly = true)
+    public PropertyResponse findDetailSummaryByIdentifier(String identifier) {
+        PropertyDetailSummaryRow row = propertyRepository.findDetailSummaryByIdentifier(identifier)
+                .orElseThrow(() -> ResourceNotFoundException.of("Property", identifier));
+        Double averageRating = row.ratingCount() != null && row.ratingCount() > 0
+                ? row.ratingAverage()
+                : null;
+
+        return new PropertyResponse(
+                row.id(), row.slug(), row.title(), row.description(), row.type(),
+                row.address(), row.city(), row.latitude(), row.longitude(),
+                row.startingPrice(), row.endingPrice(), row.capacity(), null,
+                row.status(), Set.of(), List.of(), averageRating,
+                row.createdAt(), row.modifiedAt(), null
+        );
     }
 
     @Transactional(readOnly = true)

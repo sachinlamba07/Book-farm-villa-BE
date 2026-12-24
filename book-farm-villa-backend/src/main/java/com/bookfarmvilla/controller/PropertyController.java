@@ -57,9 +57,14 @@ public class PropertyController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<PropertyResponse> getById(@PathVariable String id) {
+    public ResponseEntity<PropertyResponse> getById(
+            @PathVariable String id,
+            @RequestParam(required = false) String view
+    ) {
         log.info("GET /api/properties/{}", id);
-        PropertyResponse property = propertyService.findById(id);
+        PropertyResponse property = "summary".equalsIgnoreCase(view)
+                ? propertyService.findDetailSummaryByIdentifier(id)
+                : propertyService.findById(id);
         if (RequestRoles.isStaff())
             return ResponseEntity.ok(property);
         if (property.status() != ListingStatus.ACTIVE)
