@@ -149,10 +149,10 @@ public class ReservationService {
         if (checkInDate.isBefore(LocalDate.now())) {
             throw new BadRequestException("Check-in date cannot be in the past.");
         }
-        if (checkOutDate.isBefore(checkInDate)) {
-            throw new BadRequestException("Check-out date cannot be before check-in date.");
+        if (!checkOutDate.isAfter(checkInDate)) {
+            throw new BadRequestException("Check-out date must be after check-in date.");
         }
-        return ChronoUnit.DAYS.between(checkInDate, checkOutDate) + 1;
+        return ChronoUnit.DAYS.between(checkInDate, checkOutDate);
     }
 
     private BigDecimal calculateAdvanceAmount(BigDecimal totalAmount) {

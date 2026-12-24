@@ -100,12 +100,14 @@ public class PropertyService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = "propertyDetails", key = "#id")
     public PropertyResponse findById(String id) {
         Property property = getOrThrow(id);
         return toResponse(property, resolveEffectiveSale(property));
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = "propertyV2Details", key = "#id")
     public PropertyV2Response findByIdV2(String id) {
         Property property = getOrThrow(id);
         return toV2Response(property, resolveEffectiveSale(property));
