@@ -108,18 +108,21 @@ public class PropertyService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = "propertyDetailSummaries", key = "#identifier")
     public PropertyResponse findDetailSummaryByIdentifier(String identifier) {
         PropertyDetailSummaryRow row = propertyRepository.findDetailSummaryByIdentifier(identifier)
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", identifier));
         Double averageRating = row.ratingCount() != null && row.ratingCount() > 0
                 ? row.ratingAverage()
                 : null;
+        List<PropertyImageResponse> primaryImages = propertyRepository
+                .findDetailSummaryPrimaryImage(row.id(), PageRequest.of(0, 1));
 
         return new PropertyResponse(
                 row.id(), row.slug(), row.title(), row.description(), row.type(),
                 row.address(), row.city(), row.latitude(), row.longitude(),
                 row.startingPrice(), row.endingPrice(), row.capacity(), null,
-                row.status(), Set.of(), List.of(), averageRating,
+                row.status(), Set.of(), primaryImages == null ? List.of() : primaryImages, averageRating,
                 row.createdAt(), row.modifiedAt(), null
         );
     }
@@ -140,6 +143,7 @@ public class PropertyService {
 
     @Transactional
     @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+            "propertyDetailSummaries",
             "propertyV2Details", "propertyCities" }, allEntries = true)
     public PropertyResponse create(PropertyRequest request) {
         Property property = new Property();
@@ -151,6 +155,7 @@ public class PropertyService {
 
     @Transactional
     @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+            "propertyDetailSummaries",
             "propertyV2Details", "propertyCities" }, allEntries = true)
     public PropertyResponse update(String id, PropertyRequest request) {
         Property property = getOrThrow(id);
@@ -161,6 +166,7 @@ public class PropertyService {
 
     @Transactional
     @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+            "propertyDetailSummaries",
             "propertyV2Details", "propertyCities" }, allEntries = true)
     public void delete(String id) {
         propertyRepository.delete(getOrThrow(id));

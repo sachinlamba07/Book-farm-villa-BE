@@ -2,6 +2,7 @@ package com.bookfarmvilla.repository;
 
 import com.bookfarmvilla.dto.response.PropertyCardAmenityRow;
 import com.bookfarmvilla.dto.response.PropertyDetailSummaryRow;
+import com.bookfarmvilla.dto.response.PropertyImageResponse;
 import com.bookfarmvilla.dto.response.PropertyTypeCountRow;
 import com.bookfarmvilla.entity.Property;
 import org.springframework.data.domain.Page;
@@ -27,6 +28,17 @@ public interface PropertyRepository extends JpaRepository<Property, String>, Jpa
             """)
     Optional<PropertyDetailSummaryRow> findDetailSummaryByIdentifier(
             @Param("identifier") String identifier
+    );
+
+    @Query("""
+            select new com.bookfarmvilla.dto.response.PropertyImageResponse(image.id, image.url, image.isPrimary)
+            from PropertyImage image
+            where image.property.id = :propertyId
+            order by image.isPrimary desc, image.createdAt
+            """)
+    List<PropertyImageResponse> findDetailSummaryPrimaryImage(
+            @Param("propertyId") String propertyId,
+            Pageable pageable
     );
 
     /** Mobile Partner Mode: only properties owned by the logged-in partner. */

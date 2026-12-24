@@ -26,6 +26,7 @@ public class CacheConfig {
                 cache("propertySearch", 256, Duration.ofSeconds(60)),
                 cache("propertyV2Search", 256, Duration.ofSeconds(60)),
                 cache("propertyCards", 256, Duration.ofSeconds(60)),
+                cache("propertyDetailSummaries", 256, Duration.ofMinutes(5)),
                 cache("flashSales", 64, Duration.ofSeconds(60)),
                 cache("propertyDetails", 256, Duration.ofMinutes(5)),
                 cache("propertyV2Details", 256, Duration.ofMinutes(5)),

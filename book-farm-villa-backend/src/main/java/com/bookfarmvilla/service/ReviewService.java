@@ -78,7 +78,7 @@ public class ReviewService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails", "propertyV2Details", "vendorSearch", "vendorDetails", "propertyReviews", "vendorReviews"}, allEntries = true)
+    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails", "propertyDetailSummaries", "propertyV2Details", "vendorSearch", "vendorDetails", "propertyReviews", "vendorReviews"}, allEntries = true)
     public ReviewResponse create(ReviewRequest request) {
         Review review = new Review();
         review.setId(request.id());
@@ -88,7 +88,7 @@ public class ReviewService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails", "propertyV2Details", "vendorSearch", "vendorDetails", "propertyReviews", "vendorReviews"}, allEntries = true)
+    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails", "propertyDetailSummaries", "propertyV2Details", "vendorSearch", "vendorDetails", "propertyReviews", "vendorReviews"}, allEntries = true)
     public ReviewResponse submitPublic(PublicReviewRequest request) {
         boolean hasProperty = request.propertyId() != null && !request.propertyId().isBlank();
         boolean hasVendor = request.vendorId() != null && !request.vendorId().isBlank();
@@ -130,7 +130,7 @@ public class ReviewService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails", "propertyV2Details", "vendorSearch", "vendorDetails", "propertyReviews", "vendorReviews"}, allEntries = true)
+    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails", "propertyDetailSummaries", "propertyV2Details", "vendorSearch", "vendorDetails", "propertyReviews", "vendorReviews"}, allEntries = true)
     public ReviewResponse update(String id, ReviewRequest request) {
         Review review = reviewRepository.findById(id)
                 .orElseThrow(() -> ResourceNotFoundException.of("Review", id));
@@ -139,7 +139,7 @@ public class ReviewService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails", "propertyV2Details", "vendorSearch", "vendorDetails", "propertyReviews", "vendorReviews"}, allEntries = true)
+    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails", "propertyDetailSummaries", "propertyV2Details", "vendorSearch", "vendorDetails", "propertyReviews", "vendorReviews"}, allEntries = true)
     public void delete(String id) {
         if (!reviewRepository.existsById(id)) {
             throw ResourceNotFoundException.of("Review", id);
@@ -148,7 +148,7 @@ public class ReviewService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails", "propertyV2Details", "vendorSearch", "vendorDetails", "propertyReviews", "vendorReviews"}, allEntries = true)
+    @CacheEvict(cacheNames = {"propertySearch", "propertyV2Search", "propertyCards", "propertyDetails", "propertyDetailSummaries", "propertyV2Details", "vendorSearch", "vendorDetails", "propertyReviews", "vendorReviews"}, allEntries = true)
     public ReviewResponse updateStatus(String id, ReviewStatus status) {
         Review review = reviewRepository.findById(id)
                 .orElseThrow(() -> ResourceNotFoundException.of("Review", id));

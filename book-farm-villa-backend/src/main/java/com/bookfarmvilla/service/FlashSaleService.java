@@ -54,7 +54,7 @@ public class FlashSaleService {
 
     @Transactional
     @CacheEvict(cacheNames = {"flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
-            "propertyV2Details", "propertyCities"}, allEntries = true)
+            "propertyDetailSummaries", "propertyV2Details", "propertyCities"}, allEntries = true)
     public FlashSaleResponse create(FlashSaleRequest request) {
         FlashSale sale = new FlashSale();
         applyRequest(sale, request);
@@ -63,7 +63,7 @@ public class FlashSaleService {
 
     @Transactional
     @CacheEvict(cacheNames = {"flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
-            "propertyV2Details", "propertyCities"}, allEntries = true)
+            "propertyDetailSummaries", "propertyV2Details", "propertyCities"}, allEntries = true)
     public FlashSaleResponse update(String id, FlashSaleRequest request) {
         FlashSale sale = getOrThrow(id);
         applyRequest(sale, request);
@@ -72,7 +72,7 @@ public class FlashSaleService {
 
     @Transactional
     @CacheEvict(cacheNames = {"flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
-            "propertyV2Details", "propertyCities"}, allEntries = true)
+            "propertyDetailSummaries", "propertyV2Details", "propertyCities"}, allEntries = true)
     public void delete(String id) {
         flashSaleRepository.delete(getOrThrow(id));
     }
