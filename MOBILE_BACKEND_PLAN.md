@@ -37,6 +37,13 @@ view that hides contact details, with pagination, filters, and caching.
 | `POST /api/mobile/bookings` | Create booking via existing `ReservationService` pricing/flow, linked to logged-in user | Authenticated |
 | `GET /api/mobile/partner/properties` | Properties owned by logged-in partner only | Authenticated |
 | `GET /api/mobile/partner/bookings` | Bookings on logged-in partner's properties only | Authenticated |
+| `GET /api/mobile/partner/earnings` | Own earnings + summary (available/locked/paid/pending) | Authenticated |
+| `GET/PUT /api/mobile/partner/payout-details` | Own payout destination (bank/UPI), masked in response | Authenticated |
+| `POST /api/mobile/partner/payouts` | Request payout from available balance only | Authenticated |
+| `GET /api/mobile/partner/payouts` | Own payout requests, account details masked | Authenticated |
+| `GET /api/admin/payouts?status=` | Admin payout queue, full account details | ADMIN only |
+| `POST /api/admin/payouts/{id}/paid` | Mark payout paid (optional remark) | ADMIN only |
+| `POST /api/admin/payouts/{id}/failed` | Mark payout failed (remark compulsory) | ADMIN only |
 
 ## Database reuse
 
@@ -70,6 +77,35 @@ view that hides contact details, with pagination, filters, and caching.
   Partner booking DTO includes customer name/phone for hosting, excludes
   commission/earnings and internal notes until the money slice. Partner
   property DTO excludes the original property name (team-only).
+- Slice 3 (money system): `V21__mobile_money_system.sql` adds three new
+  tables only — `partner_earnings` (one row per booking, `booking_id`
+  UNIQUE), `payout_details` (one row per user), `payout_requests`
+  (account details snapshotted at request time). Money base is the venue
+  amount excluding GST and coupon/discount: `bookings.amount` is stored as
+  venue − discount + GST, so venue = amount + discount − GST. Split of the
+  venue amount: 20% partner withdrawal share (opens 7 days before the
+  check-in date at 2:00 PM IST), 10% company commission, 10% locked until
+  checkout/completion + 12 hours. Booking has no checkout timestamp or
+  partner check-out action yet, so `locked_opens_at` is modelled from
+  `check_out_date` at `end_time` (default 11:00 AM IST) + 12 hours and
+  availability is time-based; cancelled bookings' earnings count towards
+  no balance. Balances are computed, never stored: available = unlocked
+  earning parts − REQUESTED payouts − PAID payouts, so a FAILED payout
+  (remark compulsory, enforced in service and DB check) returns its amount
+  automatically. Payout creation locks the user row, so simultaneous
+  requests cannot overdraw. Full account number/UPI appears only in the
+  admin payout DTO (ADMIN role only, not STAFF); partner DTOs mask it.
+  Earnings are created by `PartnerMoneyService.createForBooking(booking)`
+  (idempotent per booking; no-op when the property has no assigned owner),
+  hooked into the existing `BookingService.confirmPayment` — the point
+  where the advance is verified. Bookings confirmed by directly editing
+  status in admin update do not create an earning yet (backfill/manual
+  call needed). Note: the split is 20/10/10 of the venue amount per the
+  app rule and is not tied to `bookings.advance_amount` (website
+  reservations currently take a 30% advance, app rule is 40% — aligning
+  the advance percentage is a separate decision, not changed here).
+  Refund/clawback after a partner has already withdrawn is not handled
+  yet; it belongs with the cancellation/refund slice.
 
 ## OTP: demo now, real later
 
@@ -96,9 +132,10 @@ view that hides contact details, with pagination, filters, and caching.
 2. ~~Partner mode reads~~ Done in Slice 2 (above). Still to come: admin
    assignment of `properties.owner_user_id`, partner add/edit property,
    check-in/check-out.
-3. Money system (does not exist in website backend): commission split,
-   partner withdrawal/locked amounts, payouts — new tables linked to
-   `bookings`/`users`, added by backward-compatible Flyway migrations.
+3. ~~Money system~~ Done in Slice 3 (above). Still to come: earning
+   backfill for bookings confirmed outside `confirmPayment`, refund/
+   clawback on cancellation after withdrawal, partner check-in/check-out
+   action to drive the locked unlock instead of the modelled time.
 4. Refer & Earn, creator coupons, listing-partner 1% — new tables linked to
    `users`/`properties`.
 5. Support tickets — new table linked to `users`/`bookings`.

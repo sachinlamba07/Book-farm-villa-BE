@@ -36,17 +36,20 @@ public class BookingService {
     private final PropertyRepository propertyRepository;
     private final InvoiceNumberService invoiceNumberService;
     private final BookingNumberService bookingNumberService;
+    private final PartnerMoneyService partnerMoneyService;
 
     public BookingService(
             BookingRepository bookingRepository,
             PropertyRepository propertyRepository,
             InvoiceNumberService invoiceNumberService,
-            BookingNumberService bookingNumberService
+            BookingNumberService bookingNumberService,
+            PartnerMoneyService partnerMoneyService
     ) {
         this.bookingRepository = bookingRepository;
         this.propertyRepository = propertyRepository;
         this.invoiceNumberService = invoiceNumberService;
         this.bookingNumberService = bookingNumberService;
+        this.partnerMoneyService = partnerMoneyService;
     }
 
     @Transactional(readOnly = true)
@@ -127,6 +130,12 @@ public class BookingService {
         booking.setStatus(BookingStatus.CONFIRMED);
         booking.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
         Booking saved = bookingRepository.save(booking);
+        // Mobile money system: advance is verified, so record the partner
+        // earning split (20% withdrawal / 10% commission / 10% locked of the
+        // venue amount). Idempotent per booking, and a no-op when the
+        // property has no assigned owner, so this never changes the
+        // existing website/admin confirm flow.
+        partnerMoneyService.createForBooking(saved);
         log.info("Confirmed payment for booking id={}", id);
         return toResponse(saved);
     }
