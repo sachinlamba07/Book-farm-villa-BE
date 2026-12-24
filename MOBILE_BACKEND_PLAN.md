@@ -56,6 +56,21 @@ view that hides contact details, with pagination, filters, and caching.
 | `GET /api/admin/support/tickets?status=&mode=` | Admin support queue with raiser name/phone | ADMIN/STAFF |
 | `POST /api/admin/support/tickets/{id}/in-progress` | RECEIVED -> IN_PROGRESS | ADMIN/STAFF |
 | `POST /api/admin/support/tickets/{id}/resolved` | -> RESOLVED, records resolving admin id + name | ADMIN/STAFF |
+| `GET /api/admin/properties/waiting` | Waiting-for-approval queue (`PENDING_APPROVAL` listings) | ADMIN only |
+| `POST /api/admin/properties/{id}/approve` | Approve waiting listing -> `ACTIVE` (website + app) | ADMIN only |
+| `POST /api/admin/properties/{id}/reject` | Reject waiting listing -> `REJECTED`, data retained | ADMIN only |
+
+## Admin (2026-12-24, corrected same day)
+
+Nitin's decision: Admin changes go on the **official BookFarmVilla Admin
+page (website frontend, Utkarsh)** only. The backend-hosted `/admin` page
+built earlier that day was removed before deploy (controller, static
+`admin.html`, and its security permit rule); it must not be deployed.
+The waiting/approve/reject APIs above stay for the official frontend.
+`ListingStatus` gained `PENDING_APPROVAL` and `REJECTED` (status column is
+VARCHAR(20), no migration needed; existing ACTIVE/INACTIVE rows
+unchanged). Partner add-property creates listings as `PENDING_APPROVAL`
+so they land in Waiting Approval.
 
 ## Database reuse
 
@@ -266,3 +281,59 @@ Still to do before/at launch:
 - No existing API, table, column, or response shape changed.
 - Config in existing `application.yml`, placeholders only, no secrets committed.
 - Work stays on `feature/mobile-app-backend`; merge to master only after review.
+
+## Update 2026-12-24 evening — Partner add/edit property
+
+- `POST /api/mobile/partner/properties` (JWT): partner submits from
+  Partner Mode; saved `PENDING_APPROVAL` (Waiting for Approval on the
+  official Admin page), `owner_user_id` = logged-in partner, public
+  title = next auto code for the type (Farmhouse/Villa/HH/Wedding Lawn
+  + number), original name in `original_property_name` (admin-only).
+  Reuses `PropertyService.create`; no schema change.
+- `PUT /api/mobile/partner/properties/{id}`: own property only (other
+  partner's = 404); code kept, status kept, REJECTED edit resubmits to
+  Waiting for Approval.
+- `POST /api/mobile/partner/uploads/signature?resourceType=image|video`:
+  signed Cloudinary upload for partner photos (folder
+  `partner-properties/...`), reusing `CloudinaryUploadService`.
+- App: `appbackend295/ApiClient.kt` wires Partner Mode submit (photos
+  uploaded first, then property with imageUrls; photo failure still
+  submits without photos) and edit. Earlier app stub sent nothing, so
+  submissions never reached Admin.
+- Tests added to `MobilePartnerServiceTest` (waiting status + auto code
+  + owner; other partner edit = not found). NOT run — Maven Central
+  blocked on assistant VM; server `mvn test` still owed.
+- Needs: Nitin push bundle, Sachin deploy, then Partner Mode submit ->
+  Admin Waiting for Approval -> Approve -> live on website + app.
+
+## Update 2026-12-24 night — Push notifications (FCM)
+
+- New table `device_tokens` (V24): one row per device FCM token, unique
+  token, belongs to one user; re-registering after another login moves it.
+- `POST /api/mobile/notifications/token` (JWT): app registers its FCM
+  token after login (`appbackend299/ApiClient.kt`; MainActivity already
+  fetched/stored the token, the old `sendFcmToken` stub now sends it, and
+  OTP verify re-registers the saved token).
+- `PushNotificationService`: FCM HTTP v1 with the existing app channel
+  `bookfarmvilla_alerts_v2`, HIGH priority, data payload with `type` +
+  id. No new dependency (JDK RS256 JWT -> OAuth2 -> FCM v1). Dead tokens
+  (404/UNREGISTERED) are deleted.
+- Events: booking confirmed (admin `confirmPayment`, first time only) ->
+  customer "Booking confirmed" + property owner "New booking received";
+  mobile booking created -> property owner "New booking received";
+  support ticket In Progress / Resolved -> ticket owner; payout Paid /
+  Failed (with remark) -> partner.
+- Config: `FIREBASE_SERVICE_ACCOUNT_JSON` server env var only
+  (`app.notifications.firebase-service-account-json` placeholder in
+  application.yml). Empty = sending is a safe no-op with a warning log;
+  booking/ticket/payout flows are unaffected. The JSON value must never
+  be committed or sent in chat.
+- Tests: `PushNotificationServiceTest` (register, token moves user,
+  unknown user rejected, no-config no-op); existing service tests updated
+  with the new constructor dependency. NOT run — Maven Central blocked
+  on assistant VM; server `mvn test` still owed.
+- Needs: Sachin set `FIREBASE_SERVICE_ACCOUNT_JSON` on the server (from
+  Firebase console > Project settings > Service accounts, same project
+  as the app's google-services.json) + deploy latest
+  `feature/mobile-app-backend`; Nitin paste `appbackend299/ApiClient.kt`,
+  login once (token registers), then test booking/ticket/payout pushes.

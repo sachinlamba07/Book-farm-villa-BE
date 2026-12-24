@@ -68,6 +68,8 @@ class PartnerMoneyServiceTest {
     private ReferralEarningRepository referralEarningRepository;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private PushNotificationService pushNotificationService;
 
     private PartnerMoneyService service;
 
@@ -75,7 +77,7 @@ class PartnerMoneyServiceTest {
     void setUp() {
         service = new PartnerMoneyService(earningRepository, payoutRepository,
                 payoutDetailsRepository, referralEarningRepository, userRepository,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), pushNotificationService);
     }
 
     @Test

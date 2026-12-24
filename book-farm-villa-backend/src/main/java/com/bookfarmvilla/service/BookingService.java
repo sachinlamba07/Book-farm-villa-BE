@@ -38,6 +38,7 @@ public class BookingService {
     private final BookingNumberService bookingNumberService;
     private final PartnerMoneyService partnerMoneyService;
     private final MobileReferralService mobileReferralService;
+    private final PushNotificationService pushNotificationService;
 
     public BookingService(
             BookingRepository bookingRepository,
@@ -45,7 +46,8 @@ public class BookingService {
             InvoiceNumberService invoiceNumberService,
             BookingNumberService bookingNumberService,
             PartnerMoneyService partnerMoneyService,
-            MobileReferralService mobileReferralService
+            MobileReferralService mobileReferralService,
+            PushNotificationService pushNotificationService
     ) {
         this.bookingRepository = bookingRepository;
         this.propertyRepository = propertyRepository;
@@ -53,6 +55,7 @@ public class BookingService {
         this.bookingNumberService = bookingNumberService;
         this.partnerMoneyService = partnerMoneyService;
         this.mobileReferralService = mobileReferralService;
+        this.pushNotificationService = pushNotificationService;
     }
 
     @Transactional(readOnly = true)
@@ -137,6 +140,7 @@ public class BookingService {
             throw new IllegalArgumentException("An advance amount is required before confirmation.");
         }
 
+        boolean alreadyConfirmed = booking.getStatus() == BookingStatus.CONFIRMED;
         booking.setStatus(BookingStatus.CONFIRMED);
         booking.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
         Booking saved = bookingRepository.save(booking);
@@ -152,6 +156,26 @@ public class BookingService {
         // (booking, source) and a no-op when nobody earns, so the
         // existing website/admin confirm flow is unchanged.
         mobileReferralService.recordBookingEarning(saved);
+        if (!alreadyConfirmed) {
+            // Push: customer gets booking-confirmed, property owner gets
+            // new-booking. No-op when Firebase/tokens are not set up.
+            String propertyTitle = saved.getProperty() != null
+                    ? saved.getProperty().getTitle() : "your venue";
+            if (saved.getCustomerUser() != null) {
+                pushNotificationService.notifyUser(saved.getCustomerUser().getId(),
+                        "Booking confirmed",
+                        "Your booking at " + propertyTitle + " is confirmed.",
+                        java.util.Map.of("type", "BOOKING_CONFIRMED",
+                                "bookingId", saved.getId()));
+            }
+            if (saved.getProperty() != null && saved.getProperty().getOwnerUser() != null) {
+                pushNotificationService.notifyUser(saved.getProperty().getOwnerUser().getId(),
+                        "New booking received",
+                        "You have a new confirmed booking at " + propertyTitle + ".",
+                        java.util.Map.of("type", "NEW_BOOKING",
+                                "bookingId", saved.getId()));
+            }
+        }
         log.info("Confirmed payment for booking id={}", id);
         return toResponse(saved);
     }

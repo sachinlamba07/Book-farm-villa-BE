@@ -54,6 +54,9 @@ class MobileBookingServiceTest {
     @Mock
     private ReservationService reservationService;
 
+    @Mock
+    private PushNotificationService pushNotificationService;
+
     @InjectMocks
     private MobileBookingService service;
 

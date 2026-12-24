@@ -10,7 +10,19 @@ import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
 import com.bookfarmvilla.repository.BookingRepository;
+import com.bookfarmvilla.dto.request.MobilePartnerPropertyRequest;
+import com.bookfarmvilla.dto.request.PropertyRequest;
+import com.bookfarmvilla.dto.response.PropertyResponse;
+import com.bookfarmvilla.entity.User;
+import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.PropertyRepository;
+import com.bookfarmvilla.repository.UserRepository;
+import org.mockito.ArgumentCaptor;
+
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyString;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -42,6 +54,12 @@ class MobilePartnerServiceTest {
 
     @Mock
     private BookingRepository bookingRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private PropertyService propertyService;
 
     @InjectMocks
     private MobilePartnerService service;
@@ -132,5 +150,53 @@ class MobilePartnerServiceTest {
         booking.setStatus(BookingStatus.CONFIRMED);
         booking.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
         return booking;
+    }
+
+    @Test
+    void submittedPropertyGoesToWaitingApprovalWithAutoCodeAndOwner() {
+        User owner = new User();
+        owner.setId(PARTNER_ID);
+        when(userRepository.findById(PARTNER_ID)).thenReturn(Optional.of(owner));
+        when(propertyRepository.findTitlesByType(PropertyType.FARMHOUSE))
+                .thenReturn(List.of("Farmhouse 1342", "Farmhouse 1343"));
+        Property saved = property();
+        saved.setTitle("Farmhouse 1344");
+        saved.setStatus(ListingStatus.PENDING_APPROVAL);
+        when(propertyService.create(any(PropertyRequest.class))).thenReturn(new PropertyResponse(
+                "property-1", "farmhouse-1344", "Farmhouse 1344", null, PropertyType.FARMHOUSE,
+                null, "Delhi", null, null, BigDecimal.valueOf(8000), BigDecimal.valueOf(8000),
+                50, "9999999999", ListingStatus.PENDING_APPROVAL, null, List.of(), null, null, null, null));
+        when(propertyRepository.findById("property-1")).thenReturn(Optional.of(saved));
+        when(propertyRepository.save(any(Property.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        MobilePartnerPropertyResponse response = service.createOwnProperty(PARTNER_ID, request());
+
+        ArgumentCaptor<PropertyRequest> captor = ArgumentCaptor.forClass(PropertyRequest.class);
+        verify(propertyService).create(captor.capture());
+        assertEquals("Farmhouse 1344", captor.getValue().title());
+        assertEquals("My Original Farm", captor.getValue().originalPropertyName());
+        assertEquals(ListingStatus.PENDING_APPROVAL, captor.getValue().status());
+        assertEquals(owner, saved.getOwnerUser());
+        assertEquals(ListingStatus.PENDING_APPROVAL, response.status());
+    }
+
+    @Test
+    void editingAnotherPartnersPropertyIsNotFound() {
+        Property other = property();
+        User otherOwner = new User();
+        otherOwner.setId(OTHER_PARTNER_ID);
+        other.setOwnerUser(otherOwner);
+        when(propertyRepository.findById("property-1")).thenReturn(Optional.of(other));
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.updateOwnProperty(PARTNER_ID, "property-1", request()));
+        verify(propertyService, never()).update(anyString(), any(PropertyRequest.class));
+    }
+
+    private MobilePartnerPropertyRequest request() {
+        return new MobilePartnerPropertyRequest(
+                "My Original Farm", "Nice place", PropertyType.FARMHOUSE, "Village road",
+                "Delhi", 28.5, 77.2, BigDecimal.valueOf(8000), 50, "9999999999",
+                List.of("Pool"), List.of("https://example.com/photo.jpg"));
     }
 }
