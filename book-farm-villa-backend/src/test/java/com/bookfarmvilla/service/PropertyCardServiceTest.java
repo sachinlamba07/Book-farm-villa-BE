@@ -9,6 +9,7 @@ import com.bookfarmvilla.entity.enums.PropertyType;
 import com.bookfarmvilla.repository.PropertyCardQueryRepository;
 import com.bookfarmvilla.repository.PropertyImageRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
+import com.bookfarmvilla.service.FlashSaleService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -21,6 +22,7 @@ import org.springframework.data.domain.Sort;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -43,6 +45,9 @@ class PropertyCardServiceTest {
     @Mock
     private PropertyImageRepository propertyImageRepository;
 
+    @Mock
+    private FlashSaleService flashSaleService;
+
     @InjectMocks
     private PropertyCardService propertyCardService;
 
@@ -62,6 +67,7 @@ class PropertyCardServiceTest {
         when(propertyRepository.findCardAmenities(anyList())).thenReturn(List.of(
                 new PropertyCardAmenityRow("property-id", "Swimming Pool")
         ));
+        when(flashSaleService.resolveEffectiveSales(any())).thenReturn(Map.of());
         PageResponse<PropertyCardResponse> result = propertyCardService.findCards(
                 Set.of(PropertyType.FARMHOUSE),
                 null,
@@ -77,6 +83,7 @@ class PropertyCardServiceTest {
         assertEquals(Set.of("Swimming Pool"), card.amenities());
         assertEquals(4.5, card.averageRating());
         verify(propertyImageRepository).findCardImages(List.of("property-id"));
+        verify(flashSaleService).resolveEffectiveSales(any());
     }
 
     @Test

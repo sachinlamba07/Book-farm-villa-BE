@@ -1,6 +1,7 @@
 package com.bookfarmvilla.service;
 
 import com.bookfarmvilla.dto.response.PageResponse;
+import com.bookfarmvilla.dto.response.EffectiveFlashSaleResponse;
 import com.bookfarmvilla.dto.response.PropertyCardAmenityRow;
 import com.bookfarmvilla.dto.response.PropertyCardBaseRow;
 import com.bookfarmvilla.dto.response.PropertyCardImageRow;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -49,6 +51,11 @@ public class PropertyCardService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = "propertyCards", key = "T(java.util.Objects).toString(#types, '') + '|' + "
+            + "T(java.util.Objects).toString(#city, '') + '|' + "
+            + "T(java.util.Objects).toString(#keyword, '') + '|' + "
+            + "T(java.util.Objects).toString(#minCapacity, '') + '|' + "
+            + "T(java.util.Objects).toString(#maxCapacity, '') + '|' + #pageable.toString()")
     public PageResponse<PropertyCardResponse> findCards(
             Set<PropertyType> types,
             String city,
@@ -82,8 +89,16 @@ public class PropertyCardService {
         List<String> propertyIds = page.getContent().stream().map(PropertyCardBaseRow::id).toList();
 
         if (propertyIds.isEmpty()) {
-            return PageResponse.from(page.map(property -> toCard(property, Set.of(), List.of(), null, null)));
+            return PageResponse.from(page.map(property -> toCard(
+                    property, Set.of(), List.of(), null, null, null)));
         }
+
+        Map<String, BigDecimal> startingPrices = new HashMap<>();
+        page.getContent().forEach(property ->
+                startingPrices.put(property.id(), property.startingPrice()));
+        Map<String, EffectiveFlashSaleResponse> effectiveSales = flashSaleService == null
+                ? Map.of()
+                : flashSaleService.resolveEffectiveSales(startingPrices);
 
         Map<String, List<String>> imageUrls = new HashMap<>();
         for (PropertyCardImageRow row : propertyImageRepository.findCardImages(propertyIds)) {
@@ -100,7 +115,8 @@ public class PropertyCardService {
                 amenities.getOrDefault(property.id(), Set.of()),
                 imageUrls.getOrDefault(property.id(), List.of()),
                 property.ratingCount() != null && property.ratingCount() > 0 ? property.ratingAverage() : null,
-                property.ratingCount()
+                property.ratingCount(),
+                effectiveSales.get(property.id())
         )));
     }
 
@@ -109,16 +125,15 @@ public class PropertyCardService {
             Set<String> amenities,
             List<String> imageUrls,
             Double averageRating,
-            Long reviewCount
+            Long reviewCount,
+            EffectiveFlashSaleResponse effectiveSale
     ) {
         return new PropertyCardResponse(
                 property.id(), property.slug(), property.title(), property.type(),
                 property.latitude(), property.longitude(), property.city(), property.address(),
                 property.capacity(), amenities, property.startingPrice(), property.endingPrice(),
                 averageRating, reviewCount, imageUrls,
-                flashSaleService == null
-                        ? null
-                        : flashSaleService.resolveEffectiveSale(property.id(), property.startingPrice())
+                effectiveSale
         );
     }
 }

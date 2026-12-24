@@ -18,8 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -78,23 +80,51 @@ public class FlashSaleService {
             return null;
         }
 
+        return resolveEffectiveSales(Map.of(propertyId, startingPrice)).get(propertyId);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, EffectiveFlashSaleResponse> resolveEffectiveSales(
+            Map<String, BigDecimal> startingPrices
+    ) {
+        if (startingPrices == null || startingPrices.isEmpty()) {
+            return Map.of();
+        }
+
         Instant now = Instant.now();
-        for (FlashSale sale : flashSaleRepository.findActiveCandidates(now)) {
-            if (!saleAppliesToProperty(sale, propertyId)) {
-                continue;
+        List<FlashSale> candidates = flashSaleRepository.findActiveCandidates(now);
+        Map<String, EffectiveFlashSaleResponse> resolved = new HashMap<>();
+
+        startingPrices.forEach((propertyId, startingPrice) -> {
+            if (startingPrice == null || startingPrice.compareTo(BigDecimal.ZERO) < 0) {
+                return;
             }
 
-            BigDecimal percentage = sale.getDiscountPercentage();
-            BigDecimal originalPrice = startingPrice.multiply(
-                    BigDecimal.ONE.add(percentage.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP)))
-                    .setScale(2, RoundingMode.HALF_UP);
-            BigDecimal amountSaved = originalPrice.subtract(startingPrice).setScale(2, RoundingMode.HALF_UP);
+            for (FlashSale sale : candidates) {
+                if (saleAppliesToProperty(sale, propertyId)) {
+                    resolved.put(propertyId, toEffectiveSale(sale, startingPrice, now));
+                    break;
+                }
+            }
+        });
 
-            return new EffectiveFlashSaleResponse(
-                    sale.getId(), sale.getName(), percentage, originalPrice, startingPrice,
-                    amountSaved, sale.getStartsAt(), sale.getEndsAt(), now, sale.isCountdownVisible());
-        }
-        return null;
+        return resolved;
+    }
+
+    private EffectiveFlashSaleResponse toEffectiveSale(
+            FlashSale sale,
+            BigDecimal startingPrice,
+            Instant now
+    ) {
+        BigDecimal percentage = sale.getDiscountPercentage();
+        BigDecimal originalPrice = startingPrice.multiply(
+                BigDecimal.ONE.add(percentage.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP)))
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal amountSaved = originalPrice.subtract(startingPrice).setScale(2, RoundingMode.HALF_UP);
+
+        return new EffectiveFlashSaleResponse(
+                sale.getId(), sale.getName(), percentage, originalPrice, startingPrice,
+                amountSaved, sale.getStartsAt(), sale.getEndsAt(), now, sale.isCountdownVisible());
     }
 
     private boolean saleAppliesToProperty(FlashSale sale, String propertyId) {
