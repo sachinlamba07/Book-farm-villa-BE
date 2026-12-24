@@ -50,6 +50,15 @@ public class Booking extends BaseEntity {
     @JoinColumn(name = "property_id")
     private Property property;
 
+    /**
+     * Optional link to the logged-in customer (mobile app bookings).
+     * Nullable/additive: admin and website bookings created without a login
+     * keep this null and are unchanged.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "customer_user_id")
+    private User customerUser;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "listing_type", nullable = false)
     private PropertyType listingType;

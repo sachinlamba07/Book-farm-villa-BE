@@ -32,6 +32,9 @@ view that hides contact details, with pagination, filters, and caching.
 |---|---|---|
 | `POST /api/mobile/auth/otp/request` | Start mobile OTP login `{phone}` | Public, rate-limited |
 | `POST /api/mobile/auth/otp/verify` | Verify OTP `{phone, otp, name?, dateOfBirth?}`, returns existing `AuthResponse` + JWT | Public, rate-limited |
+| `GET /api/mobile/bookings` | Own bookings only (JWT user id) | Authenticated |
+| `GET /api/mobile/bookings/{id}` | Own booking only; another customer's id returns 404 | Authenticated |
+| `POST /api/mobile/bookings` | Create booking via existing `ReservationService` pricing/flow, linked to logged-in user | Authenticated |
 
 ## Database reuse
 
@@ -40,7 +43,17 @@ view that hides contact details, with pagination, filters, and caching.
 - New mobile users are created as `GUEST` with the phone number, a placeholder
   unique email (`<phone>@mobile.bookfarmvilla.local`, never mailed to) because
   `users.email` is NOT NULL unique, and a random encoded password.
-- No table, column, primary key, or relationship was changed in this slice.
+- OTP slice: no table/column changed.
+- Slice 1 (customer bookings): `V19__mobile_booking_customer_link.sql` adds
+  nullable `bookings.customer_user_id` -> `users(id)` `ON DELETE SET NULL`
+  plus an index. Existing admin/website bookings keep NULL and are
+  unchanged; they do not appear in the app until the team backfills the link
+  (no phone-number matching is done, to avoid exposing a booking to whoever
+  controls a recycled/mistyped number). Mobile-created bookings are linked
+  automatically. Customer name/phone come from the logged-in user, never the
+  request body. Response is a customer-safe DTO (no commission, GSTIN,
+  internal notes, or transaction reference). No cancel endpoint: cancellation
+  stays via support ticket (later slice), team cancels.
 - Properties, vendors, partners, bookings, reviews, amenities keep using the
   existing tables, so website and app see the same records.
 
@@ -64,9 +77,8 @@ view that hides contact details, with pagination, filters, and caching.
 
 ## What remains (later slices, new tables only where unavoidable)
 
-1. Customer-scoped booking APIs (my bookings, cancel via support) on the
-   existing `bookings` table, with owner checks — current `/api/bookings`
-   is ADMIN/STAFF only.
+1. ~~Customer-scoped booking APIs~~ Done in Slice 1 (above); cancel via
+   support ticket still to come with item 5.
 2. Partner mode: partner properties/bookings scoped to the logged-in partner
    (existing `partners`/`vendors`/`properties` tables).
 3. Money system (does not exist in website backend): commission split,
