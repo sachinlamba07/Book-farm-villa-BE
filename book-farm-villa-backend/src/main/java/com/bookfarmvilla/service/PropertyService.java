@@ -172,6 +172,21 @@ public class PropertyService {
         propertyRepository.delete(getOrThrow(id));
     }
 
+    /**
+     * Change only the listing status (admin approve/reject of a
+     * partner-submitted property). Nothing else on the property changes.
+     */
+    @Transactional
+    @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+            "propertyDetailSummaries",
+            "propertyV2Details", "propertyCities" }, allEntries = true)
+    public PropertyResponse setListingStatus(String id, ListingStatus status) {
+        Property property = getOrThrow(id);
+        property.setStatus(status);
+        Property saved = propertyRepository.save(property);
+        return toResponse(saved, resolveEffectiveSale(saved));
+    }
+
     private void applyRequest(Property property, PropertyRequest request) {
         property.setTitle(request.title());
         property.setCity(request.city());
