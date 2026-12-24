@@ -101,6 +101,33 @@ public class Property extends BaseEntity {
     @Column(name = "listing_referrer_phone", length = 20)
     private String listingReferrerPhone;
 
+    // Listing-partner submission details (additive, all nullable so
+    // existing website listings are untouched).
+    private String area;
+
+    @Column(name = "weekend_price", precision = 12, scale = 2)
+    private java.math.BigDecimal weekendPrice;
+
+    @Column(name = "min_guests")
+    private Integer minGuests;
+
+    @Column(name = "extra_guest_price", precision = 12, scale = 2)
+    private java.math.BigDecimal extraGuestPrice;
+
+    private Integer bedrooms;
+
+    /** Venue contact person name; the number is the existing contactPhone. */
+    @Column(name = "contact_name")
+    private String contactName;
+
+    /** Owner name as submitted by the listing partner (owner login is ownerUser). */
+    @Column(name = "owner_name")
+    private String ownerName;
+
+    /** True when price is per plate (wedding lawns); null = not set by submitter. */
+    @Column(name = "price_per_plate")
+    private Boolean pricePerPlate;
+
     @OneToMany(mappedBy = "property", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("isPrimary DESC")
     @BatchSize(size = 50)

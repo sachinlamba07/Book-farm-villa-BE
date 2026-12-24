@@ -1,0 +1,65 @@
+package com.bookfarmvilla.controller;
+
+import com.bookfarmvilla.dto.request.CreateListingPartnerRequest;
+import com.bookfarmvilla.dto.request.ResetListingPartnerPasswordRequest;
+import com.bookfarmvilla.dto.response.ListingPartnerAccountResponse;
+import com.bookfarmvilla.service.ListingPartnerService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/**
+ * Admin management of BFV Listing Partner accounts (created/reset/closed
+ * by admin only; a closed account cannot log in until activated).
+ * Same ADMIN-only pattern as the other /api/admin controllers; the
+ * official Admin page frontend calls these.
+ */
+@RestController
+@RequestMapping("/api/admin/listing-partners")
+@PreAuthorize("hasRole('ADMIN')")
+public class AdminListingPartnerController {
+
+    private final ListingPartnerService listingPartnerService;
+
+    public AdminListingPartnerController(ListingPartnerService listingPartnerService) {
+        this.listingPartnerService = listingPartnerService;
+    }
+
+    @PostMapping
+    public ResponseEntity<ListingPartnerAccountResponse> create(
+            @Valid @RequestBody CreateListingPartnerRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(listingPartnerService.createAccount(request));
+    }
+
+    @GetMapping
+    public ResponseEntity<List<ListingPartnerAccountResponse>> list() {
+        return ResponseEntity.ok(listingPartnerService.listAccounts());
+    }
+
+    @PostMapping("/{id}/reset-password")
+    public ResponseEntity<ListingPartnerAccountResponse> resetPassword(
+            @PathVariable String id,
+            @Valid @RequestBody ResetListingPartnerPasswordRequest request) {
+        return ResponseEntity.ok(listingPartnerService.resetPassword(id, request));
+    }
+
+    @PostMapping("/{id}/close")
+    public ResponseEntity<ListingPartnerAccountResponse> close(@PathVariable String id) {
+        return ResponseEntity.ok(listingPartnerService.closeAccount(id));
+    }
+
+    @PostMapping("/{id}/activate")
+    public ResponseEntity<ListingPartnerAccountResponse> activate(@PathVariable String id) {
+        return ResponseEntity.ok(listingPartnerService.activateAccount(id));
+    }
+}

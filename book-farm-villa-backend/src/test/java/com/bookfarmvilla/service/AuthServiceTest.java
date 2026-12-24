@@ -83,6 +83,16 @@ class AuthServiceTest {
         verify(userRepository).save(user);
     }
 
+    @Test
+    void closedAccountCannotLogin() {
+        User user = userWithFailedAttempts(0);
+        user.setAccountClosed(true);
+        when(userRepository.findByEmailForUpdate("guest@example.com")).thenReturn(Optional.of(user));
+
+        assertThrows(AccountLockedException.class,
+                () -> authService.login(new LoginRequest("guest@example.com", "correct")));
+    }
+
     private User userWithFailedAttempts(int attempts) {
         User user = new User();
         user.setId("user-id");

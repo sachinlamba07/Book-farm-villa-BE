@@ -76,6 +76,11 @@ public class AuthService {
             throw new AccountLockedException();
         }
 
+        if (user.isAccountClosed()) {
+            throw new AccountLockedException(
+                    "This account is closed. Please contact BookFarmVilla support.");
+        }
+
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             user.setFailedLoginAttempts(user.getFailedLoginAttempts() + 1);
             userRepository.save(user);
@@ -94,6 +99,6 @@ public class AuthService {
 
     private AuthResponse buildAuthResponse(User user) {
         String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
-        return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole());
+        return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole(), user.getPhone());
     }
 }

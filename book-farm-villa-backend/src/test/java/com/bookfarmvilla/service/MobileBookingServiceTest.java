@@ -57,6 +57,9 @@ class MobileBookingServiceTest {
     @Mock
     private PushNotificationService pushNotificationService;
 
+    @Mock
+    private PropertyAvailabilityService availabilityService;
+
     @InjectMocks
     private MobileBookingService service;
 
@@ -118,6 +121,22 @@ class MobileBookingServiceTest {
         ArgumentCaptor<Booking> bookingCaptor = ArgumentCaptor.forClass(Booking.class);
         verify(bookingRepository).save(bookingCaptor.capture());
         assertSame(user, bookingCaptor.getValue().getCustomerUser());
+    }
+
+    @Test
+    void createOnAlreadyBookedDatesIsRejectedAndCreatesNothing() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user(USER_ID)));
+        org.mockito.Mockito.doThrow(new com.bookfarmvilla.exception.DuplicateResourceException(
+                        "These dates are already booked for this property. Please choose different dates."))
+                .when(availabilityService).assertAvailable(eq("property-1"), any(), any());
+
+        assertThrows(com.bookfarmvilla.exception.DuplicateResourceException.class,
+                () -> service.createBooking(USER_ID, new MobileBookingRequest(
+                        "property-1", "UTR123456",
+                        LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 31))));
+
+        verify(reservationService, never()).submit(any());
+        verify(bookingRepository, never()).save(any());
     }
 
     @Test

@@ -225,12 +225,16 @@ public class SupportTicketService {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new BadRequestException(
                         "Selected booking was not found for your account"));
-        boolean own = mode == SupportTicketMode.CUSTOMER
-                ? booking.getCustomerUser() != null
-                        && userId.equals(booking.getCustomerUser().getId())
-                : booking.getProperty() != null
-                        && booking.getProperty().getOwnerUser() != null
-                        && userId.equals(booking.getProperty().getOwnerUser().getId());
+        boolean own = switch (mode) {
+            case CUSTOMER -> booking.getCustomerUser() != null
+                    && userId.equals(booking.getCustomerUser().getId());
+            case PARTNER -> booking.getProperty() != null
+                    && booking.getProperty().getOwnerUser() != null
+                    && userId.equals(booking.getProperty().getOwnerUser().getId());
+            case LISTING -> booking.getProperty() != null
+                    && booking.getProperty().getListingReferrerUser() != null
+                    && userId.equals(booking.getProperty().getListingReferrerUser().getId());
+        };
         if (!own) {
             throw new BadRequestException(
                     "Selected booking was not found for your account");

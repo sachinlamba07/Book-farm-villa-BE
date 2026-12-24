@@ -42,6 +42,10 @@ public interface PropertyRepository extends JpaRepository<Property, String>, Jpa
             Pageable pageable
     );
 
+    /** BFV Listing Partner app: only properties this listing partner submitted. */
+    @Query("select property from Property property where property.listingReferrerUser.id = :listingReferrerUserId order by property.createdAt desc")
+    List<Property> findByListingReferrerUserId(@Param("listingReferrerUserId") String listingReferrerUserId);
+
     /** Mobile Partner Mode: only properties owned by the logged-in partner. */
     @Query("select property from Property property where property.ownerUser.id = :ownerUserId order by property.createdAt desc")
     Page<Property> findByOwnerUserId(@Param("ownerUserId") String ownerUserId, Pageable pageable);
@@ -73,4 +77,13 @@ public interface PropertyRepository extends JpaRepository<Property, String>, Jpa
             group by p.type
             """)
     List<PropertyTypeCountRow> countGroupedByType();
+
+    /**
+     * Mobile double-booking guard: locks the property row for the caller's
+     * transaction so concurrent app bookings for the same property are
+     * serialized (see PropertyAvailabilityService.assertAvailable).
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Property p where p.id = :id")
+    Optional<Property> findByIdForUpdate(@Param("id") String id);
 }

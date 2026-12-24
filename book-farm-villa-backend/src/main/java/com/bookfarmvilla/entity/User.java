@@ -38,5 +38,14 @@ public class User extends BaseEntity {
     @Column(nullable = false)
     private Role role = Role.GUEST;
 
+    /** Mobile number (10 digits). Also the earning identity for a listing partner. */
     private String phone;
+
+    /**
+     * Closed by admin (listing partner accounts): a closed account cannot
+     * log in by password or OTP until admin activates it again. Data is
+     * retained. Additive column, default false for every existing user.
+     */
+    @Column(name = "account_closed", nullable = false)
+    private boolean accountClosed = false;
 }

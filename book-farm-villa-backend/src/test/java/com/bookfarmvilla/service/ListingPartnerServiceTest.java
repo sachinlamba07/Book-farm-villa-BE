@@ -1,0 +1,272 @@
+package com.bookfarmvilla.service;
+
+import com.bookfarmvilla.dto.request.CreateListingPartnerRequest;
+import com.bookfarmvilla.dto.request.ListingPartnerPropertyRequest;
+import com.bookfarmvilla.dto.request.PropertyRequest;
+import com.bookfarmvilla.dto.response.ListingPartnerAccountResponse;
+import com.bookfarmvilla.dto.response.ListingPartnerBookingHistoryResponse;
+import com.bookfarmvilla.dto.response.ListingPartnerPropertyResponse;
+import com.bookfarmvilla.dto.response.PropertyResponse;
+import com.bookfarmvilla.entity.Booking;
+import com.bookfarmvilla.entity.Property;
+import com.bookfarmvilla.entity.User;
+import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.ListingStatus;
+import com.bookfarmvilla.entity.enums.PropertyType;
+import com.bookfarmvilla.entity.enums.Role;
+import com.bookfarmvilla.exception.AccountLockedException;
+import com.bookfarmvilla.exception.DuplicateResourceException;
+import com.bookfarmvilla.repository.BookingRepository;
+import com.bookfarmvilla.repository.PropertyRepository;
+import com.bookfarmvilla.repository.ReferralEarningRepository;
+import com.bookfarmvilla.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class ListingPartnerServiceTest {
+
+    private static final String LISTING_PARTNER_ID = "listing-1";
+    private static final Instant NOW = Instant.parse("2026-12-24T10:00:00Z");
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private PropertyRepository propertyRepository;
+
+    @Mock
+    private BookingRepository bookingRepository;
+
+    @Mock
+    private ReferralEarningRepository referralEarningRepository;
+
+    @Mock
+    private PropertyService propertyService;
+
+    @Mock
+    private MobilePartnerService mobilePartnerService;
+
+    @Mock
+    private PasswordEncoder passwordEncoder;
+
+    private ListingPartnerService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new ListingPartnerService(userRepository, propertyRepository, bookingRepository,
+                referralEarningRepository, propertyService, mobilePartnerService, passwordEncoder,
+                Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    @Test
+    void adminCreatesListingPartnerWithNormalizedMobileAndNoPasswordInResponse() {
+        when(userRepository.existsByEmail("lister@example.com")).thenReturn(false);
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("secret123")).thenReturn("hash");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User user = invocation.getArgument(0);
+            user.setId("new-1");
+            return user;
+        });
+
+        ListingPartnerAccountResponse response = service.createAccount(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "+91 98123 45678", "secret123"));
+
+        assertEquals(Role.LISTING_PARTNER, response.role());
+        assertEquals("9812345678", response.mobile());
+        assertFalse(response.closed());
+        assertTrue(response.active());
+    }
+
+    @Test
+    void duplicateMobileIsRejected() {
+        when(userRepository.existsByEmail("lister@example.com")).thenReturn(false);
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.of(new User()));
+
+        assertThrows(DuplicateResourceException.class, () -> service.createAccount(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123")));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void closeAndActivateToggleAccountClosed() {
+        User user = listingPartner(false);
+        when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertTrue(service.closeAccount(LISTING_PARTNER_ID).closed());
+        assertFalse(service.activateAccount(LISTING_PARTNER_ID).closed());
+    }
+
+    @Test
+    void submittedPropertyWaitsForApprovalWithOwnerCreatedAndSubmitterAsListingReferrer() {
+        User submitter = listingPartner(false);
+        when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(submitter));
+        when(userRepository.findByPhone("9811111111")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode(anyString())).thenReturn("hash");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User owner = invocation.getArgument(0);
+            owner.setId("owner-1");
+            return owner;
+        });
+        when(mobilePartnerService.nextCodeTitle(PropertyType.WEDDING_LAWN)).thenReturn("Wedding Lawn 3206");
+        when(propertyService.create(any(PropertyRequest.class))).thenReturn(createdPropertyResponse());
+        Property property = submittedPropertyEntity();
+        when(propertyRepository.findById("property-1")).thenReturn(Optional.of(property));
+        when(propertyRepository.save(any(Property.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ListingPartnerPropertyResponse response = service.submitProperty(LISTING_PARTNER_ID, propertyRequest());
+
+        ArgumentCaptor<PropertyRequest> captor = ArgumentCaptor.forClass(PropertyRequest.class);
+        verify(propertyService).create(captor.capture());
+        assertEquals(ListingStatus.PENDING_APPROVAL, captor.getValue().status());
+        assertEquals("Wedding Lawn 3206", captor.getValue().title());
+        assertEquals("9822222222", captor.getValue().contactPhone());
+        assertEquals(LISTING_PARTNER_ID, property.getListingReferrerUser().getId());
+        assertEquals("9812345678", property.getListingReferrerPhone());
+        assertEquals("9811111111", property.getOwnerUser().getPhone());
+        assertEquals(Role.GUEST, property.getOwnerUser().getRole());
+        assertEquals(Boolean.TRUE, property.getPricePerPlate());
+        assertEquals("Sector 135", response.area());
+        assertEquals("Owner Name", response.ownerName());
+        assertEquals("Contact Name", response.contactName());
+        assertEquals(ListingStatus.PENDING_APPROVAL, response.status());
+    }
+
+    @Test
+    void existingOwnerAccountIsReusedUnchanged() {
+        User submitter = listingPartner(false);
+        User existingOwner = new User();
+        existingOwner.setId("owner-9");
+        existingOwner.setName("Existing Owner");
+        existingOwner.setPhone("9811111111");
+        existingOwner.setRole(Role.GUEST);
+        when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(submitter));
+        when(userRepository.findByPhone("9811111111")).thenReturn(Optional.of(existingOwner));
+        when(mobilePartnerService.nextCodeTitle(PropertyType.WEDDING_LAWN)).thenReturn("Wedding Lawn 3206");
+        when(propertyService.create(any(PropertyRequest.class))).thenReturn(createdPropertyResponse());
+        Property property = submittedPropertyEntity();
+        when(propertyRepository.findById("property-1")).thenReturn(Optional.of(property));
+        when(propertyRepository.save(any(Property.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.submitProperty(LISTING_PARTNER_ID, propertyRequest());
+
+        assertEquals("owner-9", property.getOwnerUser().getId());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void closedListingPartnerCannotSubmit() {
+        when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(listingPartner(true)));
+
+        assertThrows(AccountLockedException.class,
+                () -> service.submitProperty(LISTING_PARTNER_ID, propertyRequest()));
+        verify(propertyService, never()).create(any());
+    }
+
+    @Test
+    void bookingHistoryComputesOnePercentOfVenueAmountAndAvailability() {
+        when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(listingPartner(false)));
+        Booking completed = booking("booking-1", BookingStatus.COMPLETED,
+                LocalDate.of(2026, 12, 20), "11800", "1800");
+        Booking cancelled = booking("booking-2", BookingStatus.CANCELLED,
+                LocalDate.of(2026, 12, 21), "11800", "1800");
+        when(bookingRepository.findByPropertyListingReferrerUserId(LISTING_PARTNER_ID))
+                .thenReturn(List.of(completed, cancelled));
+        when(referralEarningRepository.findByEarnerUserId(LISTING_PARTNER_ID)).thenReturn(List.of());
+
+        List<ListingPartnerBookingHistoryResponse> history = service.bookingHistory(LISTING_PARTNER_ID);
+
+        assertEquals(2, history.size());
+        assertEquals(new BigDecimal("10000.00"), history.get(0).venueAmount());
+        assertEquals(new BigDecimal("100.00"), history.get(0).earning());
+        assertTrue(history.get(0).available());
+        assertEquals("Original Lawn", history.get(0).propertyName());
+        assertEquals(BigDecimal.ZERO, history.get(1).earning());
+        assertFalse(history.get(1).available());
+    }
+
+    private User listingPartner(boolean closed) {
+        User user = new User();
+        user.setId(LISTING_PARTNER_ID);
+        user.setName("Lister");
+        user.setEmail("lister@example.com");
+        user.setPhone("9812345678");
+        user.setRole(Role.LISTING_PARTNER);
+        user.setAccountClosed(closed);
+        return user;
+    }
+
+    private ListingPartnerPropertyRequest propertyRequest() {
+        return new ListingPartnerPropertyRequest(
+                "Original Lawn", "Nice lawn", PropertyType.WEDDING_LAWN,
+                "Main road", "Sector 135", "Noida", 28.5, 77.3,
+                new BigDecimal("1500"), new BigDecimal("2000"), 500, 100,
+                new BigDecimal("500"), 4, null,
+                "Owner Name", "9811111111", "Contact Name", "9822222222",
+                List.of("Parking"), List.of("https://example.com/a.jpg"));
+    }
+
+    private PropertyResponse createdPropertyResponse() {
+        return new PropertyResponse("property-1", "wedding-lawn-3206", "Wedding Lawn 3206",
+                "Nice lawn", PropertyType.WEDDING_LAWN, "Main road", "Noida", 28.5, 77.3,
+                new BigDecimal("1500"), new BigDecimal("1500"), 500, "9822222222",
+                ListingStatus.PENDING_APPROVAL, Set.of("Parking"), List.of(), 0.0,
+                NOW, NOW, null);
+    }
+
+    private Property submittedPropertyEntity() {
+        Property property = new Property();
+        property.setId("property-1");
+        property.setTitle("Wedding Lawn 3206");
+        property.setOriginalPropertyName("Original Lawn");
+        property.setType(PropertyType.WEDDING_LAWN);
+        property.setCity("Noida");
+        property.setStartingPrice(new BigDecimal("1500"));
+        property.setContactPhone("9822222222");
+        property.setStatus(ListingStatus.PENDING_APPROVAL);
+        return property;
+    }
+
+    private Booking booking(String id, BookingStatus status, LocalDate date,
+                            String amount, String gst) {
+        Property property = submittedPropertyEntity();
+        Booking booking = new Booking();
+        booking.setId(id);
+        booking.setBookingNumber("BFV-" + id);
+        booking.setProperty(property);
+        booking.setStatus(status);
+        booking.setBookingDate(date);
+        booking.setCheckInDate(date);
+        booking.setCheckOutDate(date.plusDays(1));
+        booking.setAmount(new BigDecimal(amount));
+        booking.setGstAmount(new BigDecimal(gst));
+        booking.setDiscountAmount(BigDecimal.ZERO);
+        return booking;
+    }
+}

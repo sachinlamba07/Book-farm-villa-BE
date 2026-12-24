@@ -7,5 +7,7 @@ package com.bookfarmvilla.entity.enums;
  */
 public enum SupportTicketMode {
     CUSTOMER,
-    PARTNER
+    PARTNER,
+    /** BFV Listing Partner app; kept separate from customer/partner lists. */
+    LISTING
 }

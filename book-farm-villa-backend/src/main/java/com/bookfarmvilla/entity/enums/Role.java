@@ -8,5 +8,7 @@ package com.bookfarmvilla.entity.enums;
 public enum Role {
     GUEST,
     STAFF,
-    ADMIN
+    ADMIN,
+    /** BFV Listing Partner app account, created by admin only (email + password login). */
+    LISTING_PARTNER
 }

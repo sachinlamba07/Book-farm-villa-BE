@@ -105,7 +105,7 @@ public class MobilePartnerService {
     }
 
     /** Next public code for the type: highest existing number + 1. */
-    String nextCodeTitle(PropertyType type) {
+    public String nextCodeTitle(PropertyType type) {
         String prefix = switch (type) {
             case FARMHOUSE -> "Farmhouse ";
             case VILLA -> "Villa ";
