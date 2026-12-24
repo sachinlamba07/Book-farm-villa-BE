@@ -12,6 +12,7 @@ import com.bookfarmvilla.exception.UnauthorizedException;
 import com.bookfarmvilla.repository.BookingRepository;
 import com.bookfarmvilla.repository.UserRepository;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,7 +50,7 @@ public class MobileBookingService {
 
     @Transactional(readOnly = true)
     public PageResponse<MobileBookingResponse> listOwnBookings(String userId, Pageable pageable) {
-        Page<Booking> page = bookingRepository.findByCustomerUserId(userId, pageable);
+        Page<Booking> page = bookingRepository.findByCustomerUserId(userId, unsorted(pageable));
         return PageResponse.from(page.map(this::toResponse));
     }
 
@@ -110,5 +111,10 @@ public class MobileBookingService {
                 booking.getPaymentStatus(),
                 booking.getCreatedAt(),
                 booking.getModifiedAt());
+    }
+
+    /** Ordering is fixed in the repository query; client sort is ignored. */
+    private Pageable unsorted(Pageable pageable) {
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
     }
 }

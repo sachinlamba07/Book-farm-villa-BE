@@ -35,6 +35,8 @@ view that hides contact details, with pagination, filters, and caching.
 | `GET /api/mobile/bookings` | Own bookings only (JWT user id) | Authenticated |
 | `GET /api/mobile/bookings/{id}` | Own booking only; another customer's id returns 404 | Authenticated |
 | `POST /api/mobile/bookings` | Create booking via existing `ReservationService` pricing/flow, linked to logged-in user | Authenticated |
+| `GET /api/mobile/partner/properties` | Properties owned by logged-in partner only | Authenticated |
+| `GET /api/mobile/partner/bookings` | Bookings on logged-in partner's properties only | Authenticated |
 
 ## Database reuse
 
@@ -56,6 +58,18 @@ view that hides contact details, with pagination, filters, and caching.
   stays via support ticket (later slice), team cancels.
 - Properties, vendors, partners, bookings, reviews, amenities keep using the
   existing tables, so website and app see the same records.
+- Slice 2 (Partner Mode): there was **no** property-to-owner link before
+  (`properties` had no vendor/partner/user column, `partners` is only a
+  public enquiry table, `vendors` are not linked to properties).
+  `V20__mobile_property_owner_link.sql` adds nullable
+  `properties.owner_user_id` -> `users(id)` `ON DELETE SET NULL` plus an
+  index, so one login works for customer + Partner Mode. Existing listings
+  keep NULL and are unchanged; a partner sees a property/bookings only after
+  the team assigns `owner_user_id` (admin assignment UI/API is a later
+  slice - until then assignment is a manual DB update by the team).
+  Partner booking DTO includes customer name/phone for hosting, excludes
+  commission/earnings and internal notes until the money slice. Partner
+  property DTO excludes the original property name (team-only).
 
 ## OTP: demo now, real later
 
@@ -79,8 +93,9 @@ view that hides contact details, with pagination, filters, and caching.
 
 1. ~~Customer-scoped booking APIs~~ Done in Slice 1 (above); cancel via
    support ticket still to come with item 5.
-2. Partner mode: partner properties/bookings scoped to the logged-in partner
-   (existing `partners`/`vendors`/`properties` tables).
+2. ~~Partner mode reads~~ Done in Slice 2 (above). Still to come: admin
+   assignment of `properties.owner_user_id`, partner add/edit property,
+   check-in/check-out.
 3. Money system (does not exist in website backend): commission split,
    partner withdrawal/locked amounts, payouts — new tables linked to
    `bookings`/`users`, added by backward-compatible Flyway migrations.

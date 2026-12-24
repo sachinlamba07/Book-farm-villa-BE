@@ -3,6 +3,8 @@ package com.bookfarmvilla.repository;
 import com.bookfarmvilla.dto.response.PropertyCardAmenityRow;
 import com.bookfarmvilla.dto.response.PropertyTypeCountRow;
 import com.bookfarmvilla.entity.Property;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -13,6 +15,10 @@ import java.util.Optional;
 
 public interface PropertyRepository extends JpaRepository<Property, String>, JpaSpecificationExecutor<Property> {
     Optional<Property> findBySlug(String slug);
+
+    /** Mobile Partner Mode: only properties owned by the logged-in partner. */
+    @Query("select property from Property property where property.ownerUser.id = :ownerUserId order by property.createdAt desc")
+    Page<Property> findByOwnerUserId(@Param("ownerUserId") String ownerUserId, Pageable pageable);
 
     @Query("""
             select new com.bookfarmvilla.dto.response.PropertyCardAmenityRow(property.id, amenity.name)

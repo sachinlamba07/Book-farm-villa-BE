@@ -6,7 +6,6 @@ import com.bookfarmvilla.dto.response.PageResponse;
 import com.bookfarmvilla.service.MobileBookingService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -39,7 +38,7 @@ public class MobileBookingController {
     @GetMapping
     public ResponseEntity<PageResponse<MobileBookingResponse>> listOwnBookings(
             Authentication authentication,
-            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+            @PageableDefault(size = 20) Pageable pageable) {
         return ResponseEntity.ok(mobileBookingService.listOwnBookings(authentication.getName(), pageable));
     }
 
