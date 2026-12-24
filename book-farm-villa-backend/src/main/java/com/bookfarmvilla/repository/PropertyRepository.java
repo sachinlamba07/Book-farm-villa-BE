@@ -73,4 +73,13 @@ public interface PropertyRepository extends JpaRepository<Property, String>, Jpa
             group by p.type
             """)
     List<PropertyTypeCountRow> countGroupedByType();
+
+    /**
+     * Mobile double-booking guard: locks the property row for the caller's
+     * transaction so concurrent app bookings for the same property are
+     * serialized (see PropertyAvailabilityService.assertAvailable).
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Property p where p.id = :id")
+    Optional<Property> findByIdForUpdate(@Param("id") String id);
 }
