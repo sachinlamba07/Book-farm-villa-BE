@@ -118,6 +118,27 @@ class MobileAuthServiceTest {
     }
 
     @Test
+    void verifySucceedsForWaitingListingPartnerMobile() {
+        service.requestOtp(new MobileOtpRequest(PHONE));
+        User waiting = new User();
+        waiting.setId("listing-id");
+        waiting.setName("Lister");
+        waiting.setEmail("lister@example.com");
+        waiting.setPhone(PHONE);
+        waiting.setRole(Role.LISTING_PARTNER);
+        waiting.setListingApprovalStatus("WAITING");
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.of(waiting));
+        when(jwtUtil.generateToken("listing-id", "lister@example.com", "LISTING_PARTNER"))
+                .thenReturn("token");
+
+        AuthResponse response = service.verifyOtp(
+                new MobileOtpVerifyRequest(PHONE, "1234", null, null));
+
+        assertEquals("token", response.token());
+        assertEquals("listing-id", response.userId());
+    }
+
+    @Test
     void under18SignupIsRejected() {
         service.requestOtp(new MobileOtpRequest(PHONE));
         when(userRepository.findByPhone(PHONE)).thenReturn(Optional.empty());

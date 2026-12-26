@@ -118,11 +118,9 @@ public class MobileAuthService {
             throw new AccountLockedException(
                     "This account is closed. Please contact BookFarmVilla support.");
         }
-        if (user.getRole() == Role.LISTING_PARTNER
-                && !"APPROVED".equals(user.getListingApprovalStatus())) {
-            throw new AccountLockedException(
-                    "Your account is waiting for approval. Please wait for the BookFarmVilla team to approve it.");
-        }
+        // Listing-partner approval only gates the Listing Partner app's
+        // email/password login (AuthService). Customer OTP login on the
+        // same mobile must work even while that account is WAITING.
         String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
         return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole(), user.getPhone(),
                 ListingPartnerService.profilePhotoDataUri(user));
