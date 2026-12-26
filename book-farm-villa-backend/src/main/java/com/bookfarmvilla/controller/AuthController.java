@@ -1,10 +1,13 @@
 package com.bookfarmvilla.controller;
 
+import com.bookfarmvilla.dto.request.CreateListingPartnerRequest;
 import com.bookfarmvilla.dto.request.LoginRequest;
 import com.bookfarmvilla.dto.request.RegisterRequest;
 import com.bookfarmvilla.dto.request.RegisterStaffRequest;
 import com.bookfarmvilla.dto.response.AuthResponse;
+import com.bookfarmvilla.dto.response.ListingPartnerAccountResponse;
 import com.bookfarmvilla.service.AuthService;
+import com.bookfarmvilla.service.ListingPartnerService;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,12 +28,15 @@ public class AuthController {
     private static final Logger log = LoggerFactory.getLogger(AuthController.class);
 
     private final AuthService authService;
+    private final ListingPartnerService listingPartnerService;
     private final boolean publicRegistrationEnabled;
 
     public AuthController(
             AuthService authService,
+            ListingPartnerService listingPartnerService,
             @Value("${app.auth.public-registration-enabled:false}") boolean publicRegistrationEnabled) {
         this.authService = authService;
+        this.listingPartnerService = listingPartnerService;
         this.publicRegistrationEnabled = publicRegistrationEnabled;
     }
 
@@ -56,6 +62,18 @@ public class AuthController {
     public ResponseEntity<AuthResponse> registerStaff(@Valid @RequestBody RegisterStaffRequest request) {
         AuthResponse response = authService.registerStaff(request);
         log.info("POST /api/auth/register-staff - created userId={}, role={}", response.userId(), response.role());
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /**
+     * Public BFV Listing Partner sign-up. Account stays WAITING and
+     * login opens only after admin approval. No token is returned.
+     */
+    @PostMapping("/listing-partner/signup")
+    public ResponseEntity<ListingPartnerAccountResponse> listingPartnerSignUp(
+            @Valid @RequestBody CreateListingPartnerRequest request) {
+        ListingPartnerAccountResponse response = listingPartnerService.signUp(request);
+        log.info("POST /api/auth/listing-partner/signup - waiting userId={}", response.id());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 

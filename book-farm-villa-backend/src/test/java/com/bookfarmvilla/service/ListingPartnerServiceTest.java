@@ -101,6 +101,38 @@ class ListingPartnerServiceTest {
         assertEquals("9812345678", response.mobile());
         assertFalse(response.closed());
         assertTrue(response.active());
+        assertEquals("APPROVED", response.approvalStatus());
+    }
+
+    @Test
+    void publicSignUpStaysWaitingAndNotActive() {
+        when(userRepository.existsByEmail("lister@example.com")).thenReturn(false);
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("secret123")).thenReturn("hash");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ListingPartnerAccountResponse response = service.signUp(
+                new CreateListingPartnerRequest("Lister", "Lister@Example.com", "9812345678", "secret123"));
+
+        assertEquals("WAITING", response.approvalStatus());
+        assertTrue(response.waiting());
+        assertFalse(response.active());
+        assertFalse(response.closed());
+    }
+
+    @Test
+    void approveOpensAndRejectClosesWaitingSignUp() {
+        User user = listingPartner(false);
+        user.setListingApprovalStatus("WAITING");
+        when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertTrue(service.approveAccount(LISTING_PARTNER_ID).active());
+        user.setListingApprovalStatus("WAITING");
+        ListingPartnerAccountResponse rejected = service.rejectAccount(LISTING_PARTNER_ID);
+        assertEquals("REJECTED", rejected.approvalStatus());
+        assertTrue(rejected.closed());
+        assertFalse(rejected.active());
     }
 
     @Test

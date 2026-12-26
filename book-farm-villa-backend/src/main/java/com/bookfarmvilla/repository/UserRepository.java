@@ -16,6 +16,10 @@ public interface UserRepository extends JpaRepository<User, String> {
 
     /** Admin listing-partner account list (role LISTING_PARTNER). */
     List<User> findByRoleOrderByCreatedAtDesc(Role role);
+
+    /** Listing partner sign-ups waiting for admin approval. */
+    List<User> findByRoleAndListingApprovalStatusOrderByCreatedAtDesc(
+            Role role, String listingApprovalStatus);
     Optional<User> findByPhone(String phone);
     boolean existsByEmail(String email);
 

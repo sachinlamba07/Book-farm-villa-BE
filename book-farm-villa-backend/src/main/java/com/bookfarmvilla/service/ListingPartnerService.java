@@ -97,9 +97,24 @@ public class ListingPartnerService {
 
     // ---- Admin: listing partner accounts ----
 
+    /**
+     * Public sign-up from the BFV Listing Partner app. The account is
+     * created WAITING: login stays blocked until admin approves it.
+     * Same validation and duplicate checks as admin creation.
+     */
+    @Transactional
+    public ListingPartnerAccountResponse signUp(CreateListingPartnerRequest request) {
+        return createListingPartner(request, "WAITING");
+    }
+
     @Transactional
     public ListingPartnerAccountResponse createAccount(CreateListingPartnerRequest request) {
-        String email = request.email().trim();
+        return createListingPartner(request, "APPROVED");
+    }
+
+    private ListingPartnerAccountResponse createListingPartner(
+            CreateListingPartnerRequest request, String approvalStatus) {
+        String email = request.email().trim().toLowerCase();
         if (userRepository.existsByEmail(email)) {
             throw new DuplicateResourceException("An account with this email already exists");
         }
@@ -114,6 +129,7 @@ public class ListingPartnerService {
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setRole(Role.LISTING_PARTNER);
         user.setAccountClosed(false);
+        user.setListingApprovalStatus(approvalStatus);
         return toAccountResponse(userRepository.save(user));
     }
 
@@ -122,6 +138,34 @@ public class ListingPartnerService {
         return userRepository.findByRoleOrderByCreatedAtDesc(Role.LISTING_PARTNER).stream()
                 .map(this::toAccountResponse)
                 .toList();
+    }
+
+    /** Sign-ups waiting for admin approval, newest first. */
+    @Transactional(readOnly = true)
+    public List<ListingPartnerAccountResponse> listWaitingAccounts() {
+        return userRepository.findByRoleAndListingApprovalStatusOrderByCreatedAtDesc(
+                        Role.LISTING_PARTNER, "WAITING").stream()
+                .map(this::toAccountResponse)
+                .toList();
+    }
+
+    /** Approve a waiting sign-up: login opens. */
+    @Transactional
+    public ListingPartnerAccountResponse approveAccount(String id) {
+        User user = findListingPartner(id);
+        user.setListingApprovalStatus("APPROVED");
+        user.setAccountClosed(false);
+        user.setFailedLoginAttempts(0);
+        return toAccountResponse(userRepository.save(user));
+    }
+
+    /** Reject a waiting sign-up: login stays blocked, data retained. */
+    @Transactional
+    public ListingPartnerAccountResponse rejectAccount(String id) {
+        User user = findListingPartner(id);
+        user.setListingApprovalStatus("REJECTED");
+        user.setAccountClosed(true);
+        return toAccountResponse(userRepository.save(user));
     }
 
     @Transactional
@@ -144,6 +188,7 @@ public class ListingPartnerService {
     public ListingPartnerAccountResponse activateAccount(String id) {
         User user = findListingPartner(id);
         user.setAccountClosed(false);
+        user.setListingApprovalStatus("APPROVED");
         user.setFailedLoginAttempts(0);
         return toAccountResponse(userRepository.save(user));
     }
@@ -157,7 +202,10 @@ public class ListingPartnerService {
     private ListingPartnerAccountResponse toAccountResponse(User user) {
         return new ListingPartnerAccountResponse(
                 user.getId(), user.getName(), user.getEmail(), user.getPhone(),
-                user.getRole(), user.isAccountClosed(), !user.isAccountClosed(),
+                user.getRole(), user.isAccountClosed(),
+                !user.isAccountClosed() && "APPROVED".equals(user.getListingApprovalStatus()),
+                user.getListingApprovalStatus(),
+                "WAITING".equals(user.getListingApprovalStatus()),
                 user.getCreatedAt());
     }
 
@@ -277,6 +325,10 @@ public class ListingPartnerService {
         if (user.isAccountClosed()) {
             throw new AccountLockedException(
                     "This account is closed. Please contact BookFarmVilla support.");
+        }
+        if (!"APPROVED".equals(user.getListingApprovalStatus())) {
+            throw new AccountLockedException(
+                    "Your account is waiting for approval. Please wait for the BookFarmVilla team to approve it.");
         }
         return user;
     }

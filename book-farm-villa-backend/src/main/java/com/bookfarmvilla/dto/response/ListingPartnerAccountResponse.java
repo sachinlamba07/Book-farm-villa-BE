@@ -13,6 +13,8 @@ public record ListingPartnerAccountResponse(
         Role role,
         boolean closed,
         boolean active,
+        String approvalStatus,
+        boolean waiting,
         Instant createdAt
 ) {
 }

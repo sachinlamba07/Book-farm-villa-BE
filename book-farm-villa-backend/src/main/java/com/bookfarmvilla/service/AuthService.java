@@ -90,6 +90,13 @@ public class AuthService {
             throw new BadCredentialsException("Invalid email or password");
         }
 
+        if (user.getRole() == Role.LISTING_PARTNER
+                && !"APPROVED".equals(user.getListingApprovalStatus())) {
+            throw new AccountLockedException("REJECTED".equals(user.getListingApprovalStatus())
+                    ? "Your account was not approved. Please contact BookFarmVilla support."
+                    : "Your account is waiting for approval. Please wait for the BookFarmVilla team to approve it.");
+        }
+
         if (user.getFailedLoginAttempts() > 0) {
             user.setFailedLoginAttempts(0);
             userRepository.save(user);

@@ -3,6 +3,7 @@ package com.bookfarmvilla.service;
 import com.bookfarmvilla.config.JwtUtil;
 import com.bookfarmvilla.dto.request.LoginRequest;
 import com.bookfarmvilla.entity.User;
+import com.bookfarmvilla.entity.enums.Role;
 import com.bookfarmvilla.exception.AccountLockedException;
 import com.bookfarmvilla.repository.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -91,6 +92,20 @@ class AuthServiceTest {
 
         assertThrows(AccountLockedException.class,
                 () -> authService.login(new LoginRequest("guest@example.com", "correct")));
+    }
+
+    @Test
+    void waitingListingPartnerCannotLoginUntilApproved() {
+        User user = userWithFailedAttempts(0);
+        user.setRole(Role.LISTING_PARTNER);
+        user.setListingApprovalStatus("WAITING");
+        when(userRepository.findByEmailForUpdate("guest@example.com")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("correct", "password-hash")).thenReturn(true);
+
+        AccountLockedException error = assertThrows(AccountLockedException.class,
+                () -> authService.login(new LoginRequest("guest@example.com", "correct")));
+        assertEquals("Your account is waiting for approval. Please wait for the BookFarmVilla team to approve it.",
+                error.getMessage());
     }
 
     private User userWithFailedAttempts(int attempts) {

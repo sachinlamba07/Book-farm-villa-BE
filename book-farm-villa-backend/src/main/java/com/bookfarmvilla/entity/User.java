@@ -48,4 +48,13 @@ public class User extends BaseEntity {
      */
     @Column(name = "account_closed", nullable = false)
     private boolean accountClosed = false;
+
+    /**
+     * Listing partner signup approval: WAITING (self sign-up, cannot log
+     * in yet), APPROVED (default for every existing/admin-created user),
+     * REJECTED (admin rejected the sign-up). Only meaningful for role
+     * LISTING_PARTNER; other roles keep APPROVED and are unaffected.
+     */
+    @Column(name = "listing_approval_status", nullable = false, length = 20)
+    private String listingApprovalStatus = "APPROVED";
 }

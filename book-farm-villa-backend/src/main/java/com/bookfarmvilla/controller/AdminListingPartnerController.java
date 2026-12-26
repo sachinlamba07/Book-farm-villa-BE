@@ -46,6 +46,22 @@ public class AdminListingPartnerController {
         return ResponseEntity.ok(listingPartnerService.listAccounts());
     }
 
+    /** Sign-ups waiting for approval. */
+    @GetMapping("/waiting")
+    public ResponseEntity<List<ListingPartnerAccountResponse>> waiting() {
+        return ResponseEntity.ok(listingPartnerService.listWaitingAccounts());
+    }
+
+    @PostMapping("/{id}/approve")
+    public ResponseEntity<ListingPartnerAccountResponse> approve(@PathVariable String id) {
+        return ResponseEntity.ok(listingPartnerService.approveAccount(id));
+    }
+
+    @PostMapping("/{id}/reject")
+    public ResponseEntity<ListingPartnerAccountResponse> reject(@PathVariable String id) {
+        return ResponseEntity.ok(listingPartnerService.rejectAccount(id));
+    }
+
     @PostMapping("/{id}/reset-password")
     public ResponseEntity<ListingPartnerAccountResponse> resetPassword(
             @PathVariable String id,
