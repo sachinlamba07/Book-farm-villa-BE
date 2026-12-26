@@ -99,7 +99,7 @@ class ListingPartnerServiceTest {
         });
 
         ListingPartnerAccountResponse response = service.createAccount(
-                new CreateListingPartnerRequest("Lister", "lister@example.com", "+91 98123 45678", "secret123", null, null));
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "+91 98123 45678", "secret123", null, null, null));
 
         assertEquals(Role.LISTING_PARTNER, response.role());
         assertEquals("9812345678", response.mobile());
@@ -116,25 +116,29 @@ class ListingPartnerServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ListingPartnerAccountResponse response = service.signUp(
-                new CreateListingPartnerRequest("Lister", "Lister@Example.com", "9812345678", "secret123", JPEG, PNG));
+                new CreateListingPartnerRequest("Lister", "Lister@Example.com", "9812345678", "secret123", JPEG, PNG, JPEG));
 
         assertEquals("WAITING", response.approvalStatus());
         assertTrue(response.waiting());
         assertFalse(response.active());
         assertFalse(response.closed());
         assertTrue(response.aadhaarUploaded());
+        assertTrue(response.policeVerificationUploaded());
         assertTrue(response.profilePhoto().startsWith("data:image/png;base64,"));
     }
 
     @Test
     void signUpWithoutPhotosIsRejected() {
         assertThrows(BadRequestException.class, () -> service.signUp(
-                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", null, PNG)));
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", null, PNG, JPEG)));
         assertThrows(BadRequestException.class, () -> service.signUp(
-                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, "  ")));
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, "  ", JPEG)));
         assertThrows(BadRequestException.class, () -> service.signUp(
                 new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123",
-                        "data:image/jpeg;base64,aGVsbG8=", PNG)));
+                        "data:image/jpeg;base64,aGVsbG8=", PNG, JPEG)));
+        assertThrows(BadRequestException.class, () -> service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123",
+                        JPEG, PNG, null)));
         verify(userRepository, never()).save(any());
     }
 
@@ -171,7 +175,7 @@ class ListingPartnerServiceTest {
         when(userRepository.findByPhone("9812345678")).thenReturn(Optional.of(new User()));
 
         assertThrows(DuplicateResourceException.class, () -> service.createAccount(
-                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", null, null)));
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", null, null, null)));
         verify(userRepository, never()).save(any());
     }
 

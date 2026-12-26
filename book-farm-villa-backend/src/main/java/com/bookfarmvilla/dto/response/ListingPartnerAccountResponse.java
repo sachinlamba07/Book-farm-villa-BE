@@ -17,6 +17,7 @@ public record ListingPartnerAccountResponse(
         String approvalStatus,
         boolean waiting,
         boolean aadhaarUploaded,
+        boolean policeVerificationUploaded,
         /** Profile photo data URI for admin face-match; null if none. */
         String profilePhoto,
         Instant createdAt

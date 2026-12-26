@@ -29,6 +29,9 @@ public record CreateListingPartnerRequest(
         String aadhaarImage,
 
         /** Profile photo (data URI). Compulsory on sign-up. */
-        String profilePhoto
+        String profilePhoto,
+
+        /** Police Verification document photo (data URI). Compulsory on sign-up. */
+        String policeVerificationImage
 ) {
 }

@@ -75,4 +75,14 @@ public class User extends BaseEntity {
 
     @Column(name = "listing_profile_photo_content_type", length = 50)
     private String listingProfilePhotoContentType;
+
+    /**
+     * Police Verification document photo from sign-up. PRIVATE like the
+     * Aadhaar image: database bytes only, ADMIN-only endpoint serves it.
+     */
+    @Column(name = "listing_police_verification_image", columnDefinition = "BYTEA")
+    private byte[] listingPoliceVerificationImage;
+
+    @Column(name = "listing_police_verification_content_type", length = 50)
+    private String listingPoliceVerificationContentType;
 }

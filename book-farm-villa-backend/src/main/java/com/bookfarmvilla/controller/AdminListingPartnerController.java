@@ -67,6 +67,20 @@ public class AdminListingPartnerController {
                 .body(image.bytes());
     }
 
+    /**
+     * Police Verification document photo. ADMIN-only (class-level),
+     * private bytes, never a public URL; no-store.
+     */
+    @GetMapping("/{id}/police-verification-image")
+    public ResponseEntity<byte[]> policeVerificationImage(@PathVariable String id) {
+        ListingPartnerService.DecodedImage image =
+                listingPartnerService.policeVerificationImage(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(image.contentType()))
+                .cacheControl(CacheControl.noStore())
+                .body(image.bytes());
+    }
+
     @PostMapping("/{id}/approve")
     public ResponseEntity<ListingPartnerAccountResponse> approve(@PathVariable String id) {
         return ResponseEntity.ok(listingPartnerService.approveAccount(id));

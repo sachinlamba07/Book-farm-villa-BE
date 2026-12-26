@@ -109,7 +109,8 @@ public class ListingPartnerService {
         // old app version does not send them.
         DecodedImage aadhaar = decodeImage(request.aadhaarImage(), "Aadhaar card photo");
         DecodedImage profile = decodeImage(request.profilePhoto(), "Profile photo");
-        return createListingPartner(request, "WAITING", aadhaar, profile);
+        DecodedImage police = decodeImage(request.policeVerificationImage(), "Police Verification photo");
+        return createListingPartner(request, "WAITING", aadhaar, profile, police);
     }
 
     @Transactional
@@ -118,12 +119,15 @@ public class ListingPartnerService {
                 ? null : decodeImage(request.aadhaarImage(), "Aadhaar card photo");
         DecodedImage profile = request.profilePhoto() == null || request.profilePhoto().isBlank()
                 ? null : decodeImage(request.profilePhoto(), "Profile photo");
-        return createListingPartner(request, "APPROVED", aadhaar, profile);
+        DecodedImage police = request.policeVerificationImage() == null
+                || request.policeVerificationImage().isBlank()
+                ? null : decodeImage(request.policeVerificationImage(), "Police Verification photo");
+        return createListingPartner(request, "APPROVED", aadhaar, profile, police);
     }
 
     private ListingPartnerAccountResponse createListingPartner(
             CreateListingPartnerRequest request, String approvalStatus,
-            DecodedImage aadhaar, DecodedImage profile) {
+            DecodedImage aadhaar, DecodedImage profile, DecodedImage police) {
         String email = request.email().trim().toLowerCase();
         if (userRepository.existsByEmail(email)) {
             throw new DuplicateResourceException("An account with this email already exists");
@@ -147,6 +151,10 @@ public class ListingPartnerService {
         if (profile != null) {
             user.setListingProfilePhoto(profile.bytes());
             user.setListingProfilePhotoContentType(profile.contentType());
+        }
+        if (police != null) {
+            user.setListingPoliceVerificationImage(police.bytes());
+            user.setListingPoliceVerificationContentType(police.contentType());
         }
         return toAccountResponse(userRepository.save(user));
     }
@@ -223,6 +231,19 @@ public class ListingPartnerService {
         return new DecodedImage(user.getListingAadhaarImage(), type);
     }
 
+    /** Police Verification image bytes for the ADMIN-only endpoint. */
+    @Transactional(readOnly = true)
+    public DecodedImage policeVerificationImage(String id) {
+        User user = findListingPartner(id);
+        if (user.getListingPoliceVerificationImage() == null
+                || user.getListingPoliceVerificationImage().length == 0) {
+            throw ResourceNotFoundException.of("Police Verification image", id);
+        }
+        String type = user.getListingPoliceVerificationContentType() == null
+                ? "image/jpeg" : user.getListingPoliceVerificationContentType();
+        return new DecodedImage(user.getListingPoliceVerificationImage(), type);
+    }
+
     /** Profile photo as data URI, listing partners only; else null. */
     public static String profilePhotoDataUri(User user) {
         if (user.getRole() != Role.LISTING_PARTNER
@@ -296,6 +317,8 @@ public class ListingPartnerService {
                 user.getListingApprovalStatus(),
                 "WAITING".equals(user.getListingApprovalStatus()),
                 user.getListingAadhaarImage() != null && user.getListingAadhaarImage().length > 0,
+                user.getListingPoliceVerificationImage() != null
+                        && user.getListingPoliceVerificationImage().length > 0,
                 profilePhotoDataUri(user),
                 user.getCreatedAt());
     }
