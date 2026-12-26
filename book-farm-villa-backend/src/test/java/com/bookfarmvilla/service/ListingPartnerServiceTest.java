@@ -53,9 +53,9 @@ class ListingPartnerServiceTest {
 
     private static final String LISTING_PARTNER_ID = "listing-1";
     // Tiny valid JPEG/PNG headers for photo validation tests (no real document).
-    private static final String JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
-    private static final String PNG = "data:image/png;base64,iVBORw0KGgo=";
-    private static final String PDF = "data:application/pdf;base64,JVBERi0xLjQK";
+    private static final String JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD3+iiigD//2Q==";
+    private static final String PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==";
+    private static final String PDF = "data:application/pdf;base64,JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZz4+ZW5kb2JqCnRyYWlsZXI8PC9Sb290IDEgMCBSPj4KJSVFT0Y=";
     private static final Instant NOW = Instant.parse("2026-12-24T10:00:00Z");
 
     @Mock
@@ -125,7 +125,7 @@ class ListingPartnerServiceTest {
         assertFalse(response.closed());
         assertTrue(response.aadhaarUploaded());
         assertTrue(response.policeVerificationUploaded());
-        assertTrue(response.profilePhoto().startsWith("data:image/png;base64,"));
+        assertTrue(response.profilePhoto().startsWith("data:image/jpeg;base64,"));
     }
 
     @Test
@@ -353,7 +353,7 @@ class ListingPartnerServiceTest {
                 new BigDecimal("1500"), new BigDecimal("2000"), 500, 100,
                 new BigDecimal("500"), 4, null,
                 "Owner Name", "9811111111", "Contact Name", "9822222222",
-                List.of("Parking"), List.of("https://example.com/a.jpg"));
+                List.of("Parking"), List.of("https://res.cloudinary.com/demo/image/upload/a.jpg"));
     }
 
     private PropertyResponse createdPropertyResponse() {
@@ -392,5 +392,27 @@ class ListingPartnerServiceTest {
         booking.setGstAmount(new BigDecimal(gst));
         booking.setDiscountAmount(BigDecimal.ZERO);
         return booking;
+    }
+
+    @Test
+    void signUpRejectsPdfWithEmbeddedScript() {
+        String evilPdf = "data:application/pdf;base64," + java.util.Base64.getEncoder()
+                .encodeToString("%PDF-1.4 /OpenAction /JavaScript %%EOF"
+                        .getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        assertThrows(BadRequestException.class, () -> service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678",
+                        "secret123", evilPdf, PNG, JPEG)));
+    }
+
+    @Test
+    void uploadSecurityRejectsNonCloudinaryAndSvgUrls() {
+        assertThrows(BadRequestException.class, () ->
+                UploadSecurity.validateCloudinaryImageUrls(
+                        java.util.List.of("https://example.com/photo.jpg")));
+        assertThrows(BadRequestException.class, () ->
+                UploadSecurity.validateCloudinaryImageUrls(
+                        java.util.List.of("https://res.cloudinary.com/demo/image/upload/x.svg")));
+        UploadSecurity.validateCloudinaryImageUrls(
+                java.util.List.of("https://res.cloudinary.com/demo/image/upload/x.jpg"));
     }
 }

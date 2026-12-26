@@ -183,6 +183,7 @@ public class MobilePartnerService {
 
     private PropertyRequest toPropertyRequest(String title, ListingStatus status,
                                               MobilePartnerPropertyRequest request) {
+        UploadSecurity.validateCloudinaryImageUrls(request.imageUrls());
         return new PropertyRequest(
                 null, null, title, request.originalPropertyName(), request.description(),
                 request.type(), request.address(), request.city(),

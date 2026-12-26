@@ -250,6 +250,6 @@ class MobilePartnerServiceTest {
         return new MobilePartnerPropertyRequest(
                 "My Original Farm", "Nice place", PropertyType.FARMHOUSE, "Village road",
                 "Delhi", 28.5, 77.2, BigDecimal.valueOf(8000), BigDecimal.valueOf(10000), 50, "9999999999",
-                List.of("Pool"), List.of("https://example.com/photo.jpg"));
+                List.of("Pool"), List.of("https://res.cloudinary.com/demo/image/upload/photo.jpg"));
     }
 }

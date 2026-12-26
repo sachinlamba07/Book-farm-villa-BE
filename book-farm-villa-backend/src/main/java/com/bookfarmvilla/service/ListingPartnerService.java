@@ -30,7 +30,19 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
@@ -297,6 +309,9 @@ public class ListingPartnerService {
             declaredType = data.substring(5, comma).split(";")[0].trim().toLowerCase();
             data = data.substring(comma + 1);
         }
+        if (data.length() > (MAX_IMAGE_BYTES * 4 / 3) + 1024) {
+            throw new BadRequestException(label + " must be under 2 MB");
+        }
         byte[] bytes;
         try {
             bytes = Base64.getDecoder().decode(data);
@@ -315,7 +330,64 @@ public class ListingPartnerService {
                     ? label + " must be a JPEG, PNG or PDF file"
                     : label + " must be a JPEG or PNG photo");
         }
-        return new DecodedImage(bytes, type);
+        if ("application/pdf".equals(type)) {
+            validatePdf(bytes, label);
+            return new DecodedImage(bytes, type);
+        }
+        // Re-encode every image server-side: strips metadata and any
+        // code hidden after the image data (polyglot files).
+        return new DecodedImage(reencodeJpeg(bytes, label), "image/jpeg");
+    }
+
+    private static byte[] reencodeJpeg(byte[] bytes, String label) {
+        try {
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
+            if (image == null || image.getWidth() > 8000 || image.getHeight() > 8000
+                    || (long) image.getWidth() * image.getHeight() > 30_000_000L) {
+                throw new BadRequestException(label + " is not a valid photo");
+            }
+            BufferedImage rgb = new BufferedImage(
+                    image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
+            Graphics2D graphics = rgb.createGraphics();
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(0, 0, rgb.getWidth(), rgb.getHeight());
+            graphics.drawImage(image, 0, 0, null);
+            graphics.dispose();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+            try (ImageOutputStream stream = ImageIO.createImageOutputStream(out)) {
+                writer.setOutput(stream);
+                ImageWriteParam param = writer.getDefaultWriteParam();
+                param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                param.setCompressionQuality(0.85f);
+                writer.write(null, new IIOImage(rgb, null, null), param);
+            } finally {
+                writer.dispose();
+            }
+            byte[] encoded = out.toByteArray();
+            if (encoded.length == 0 || encoded.length > MAX_IMAGE_BYTES) {
+                throw new BadRequestException(label + " must be under 2 MB");
+            }
+            return encoded;
+        } catch (IOException e) {
+            throw new BadRequestException(label + " is not a valid photo");
+        }
+    }
+
+    /** PDF: real trailer required; embedded script/actions rejected. */
+    private static void validatePdf(byte[] bytes, String label) {
+        String tail = new String(bytes, Math.max(0, bytes.length - 1024),
+                Math.min(1024, bytes.length), StandardCharsets.ISO_8859_1);
+        if (!tail.contains("%%EOF")) {
+            throw new BadRequestException(label + " is not a valid PDF file");
+        }
+        String content = new String(bytes, StandardCharsets.ISO_8859_1);
+        for (String token : new String[]{"/JavaScript", "/OpenAction", "/Launch",
+                "/EmbeddedFile", "/RichMedia"}) {
+            if (content.contains(token)) {
+                throw new BadRequestException(label + " PDF is not allowed");
+            }
+        }
     }
 
     private static boolean isPdf(byte[] b) {
@@ -363,6 +435,7 @@ public class ListingPartnerService {
     @Transactional
     public ListingPartnerPropertyResponse submitProperty(String userId, ListingPartnerPropertyRequest request) {
         User submitter = requireActiveListingPartner(userId);
+        UploadSecurity.validateCloudinaryImageUrls(request.imageUrls());
         String ownerMobile = MobileAuthService.normalizePhone(request.ownerMobile());
         String contactMobile = request.contactMobile() == null || request.contactMobile().isBlank()
                 ? ownerMobile

@@ -64,6 +64,8 @@ public class AdminListingPartnerController {
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(image.contentType()))
                 .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Disposition", "inline; filename=\"document\"")
                 .body(image.bytes());
     }
 
@@ -78,6 +80,8 @@ public class AdminListingPartnerController {
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(image.contentType()))
                 .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Disposition", "inline; filename=\"document\"")
                 .body(image.bytes());
     }
 
