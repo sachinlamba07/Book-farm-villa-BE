@@ -107,21 +107,21 @@ public class ListingPartnerService {
     public ListingPartnerAccountResponse signUp(CreateListingPartnerRequest request) {
         // Both photos compulsory on sign-up; server enforces even if an
         // old app version does not send them.
-        DecodedImage aadhaar = decodeImage(request.aadhaarImage(), "Aadhaar card photo");
+        DecodedImage aadhaar = decodeDocument(request.aadhaarImage(), "Aadhaar Card");
         DecodedImage profile = decodeImage(request.profilePhoto(), "Profile photo");
-        DecodedImage police = decodeImage(request.policeVerificationImage(), "Police Verification photo");
+        DecodedImage police = decodeDocument(request.policeVerificationImage(), "Police Verification");
         return createListingPartner(request, "WAITING", aadhaar, profile, police);
     }
 
     @Transactional
     public ListingPartnerAccountResponse createAccount(CreateListingPartnerRequest request) {
         DecodedImage aadhaar = request.aadhaarImage() == null || request.aadhaarImage().isBlank()
-                ? null : decodeImage(request.aadhaarImage(), "Aadhaar card photo");
+                ? null : decodeDocument(request.aadhaarImage(), "Aadhaar Card");
         DecodedImage profile = request.profilePhoto() == null || request.profilePhoto().isBlank()
                 ? null : decodeImage(request.profilePhoto(), "Profile photo");
         DecodedImage police = request.policeVerificationImage() == null
                 || request.policeVerificationImage().isBlank()
-                ? null : decodeImage(request.policeVerificationImage(), "Police Verification photo");
+                ? null : decodeDocument(request.policeVerificationImage(), "Police Verification");
         return createListingPartner(request, "APPROVED", aadhaar, profile, police);
     }
 
@@ -262,8 +262,17 @@ public class ListingPartnerService {
 
     private static final int MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
-    /** Validate a data-URI/base64 JPEG or PNG, max 2 MB decoded. */
     static DecodedImage decodeImage(String value, String label) {
+        return decode(value, label, false);
+    }
+
+    /** Aadhaar / Police Verification: JPEG, PNG or PDF, max 2 MB. */
+    static DecodedImage decodeDocument(String value, String label) {
+        return decode(value, label, true);
+    }
+
+    /** Validate a data-URI/base64 file, max 2 MB decoded. */
+    private static DecodedImage decode(String value, String label, boolean allowPdf) {
         if (value == null || value.isBlank()) {
             throw new BadRequestException(label + " is required");
         }
@@ -272,7 +281,7 @@ public class ListingPartnerService {
         if (data.startsWith("data:")) {
             int comma = data.indexOf(',');
             if (comma < 0) {
-                throw new BadRequestException(label + " is not a valid photo");
+                throw new BadRequestException(label + " is not a valid file");
             }
             declaredType = data.substring(5, comma).split(";")[0].trim().toLowerCase();
             data = data.substring(comma + 1);
@@ -281,16 +290,26 @@ public class ListingPartnerService {
         try {
             bytes = Base64.getDecoder().decode(data);
         } catch (IllegalArgumentException e) {
-            throw new BadRequestException(label + " is not a valid photo");
+            throw new BadRequestException(label + " is not a valid file");
         }
         if (bytes.length == 0 || bytes.length > MAX_IMAGE_BYTES) {
             throw new BadRequestException(label + " must be under 2 MB");
         }
         String type = detectImageType(bytes);
+        if (type == null && allowPdf && isPdf(bytes)) {
+            type = "application/pdf";
+        }
         if (type == null || (declaredType != null && !declaredType.equals(type))) {
-            throw new BadRequestException(label + " must be a JPEG or PNG photo");
+            throw new BadRequestException(allowPdf
+                    ? label + " must be a JPEG, PNG or PDF file"
+                    : label + " must be a JPEG or PNG photo");
         }
         return new DecodedImage(bytes, type);
+    }
+
+    private static boolean isPdf(byte[] b) {
+        return b.length >= 5 && b[0] == '%' && b[1] == 'P' && b[2] == 'D'
+                && b[3] == 'F' && b[4] == '-';
     }
 
     private static String detectImageType(byte[] b) {

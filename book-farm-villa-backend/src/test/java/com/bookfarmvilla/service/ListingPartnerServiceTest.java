@@ -55,6 +55,7 @@ class ListingPartnerServiceTest {
     // Tiny valid JPEG/PNG headers for photo validation tests (no real document).
     private static final String JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
     private static final String PNG = "data:image/png;base64,iVBORw0KGgo=";
+    private static final String PDF = "data:application/pdf;base64,JVBERi0xLjQK";
     private static final Instant NOW = Instant.parse("2026-12-24T10:00:00Z");
 
     @Mock
@@ -125,6 +126,27 @@ class ListingPartnerServiceTest {
         assertTrue(response.aadhaarUploaded());
         assertTrue(response.policeVerificationUploaded());
         assertTrue(response.profilePhoto().startsWith("data:image/png;base64,"));
+    }
+
+    @Test
+    void signUpAcceptsPdfForAadhaarAndPoliceVerification() {
+        when(userRepository.existsByEmail("lister@example.com")).thenReturn(false);
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("secret123")).thenReturn("hash");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ListingPartnerAccountResponse response = service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", PDF, PNG, PDF));
+
+        assertTrue(response.aadhaarUploaded());
+        assertTrue(response.policeVerificationUploaded());
+    }
+
+    @Test
+    void signUpRejectsPdfAsProfilePhoto() {
+        assertThrows(BadRequestException.class, () -> service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, PDF, JPEG)));
+        verify(userRepository, never()).save(any());
     }
 
     @Test
