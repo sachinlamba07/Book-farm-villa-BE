@@ -114,7 +114,20 @@ public class MobileAuthService {
         challenges.remove(phone);
 
         User user = userRepository.findByPhone(phone).orElseGet(() -> createMobileUser(phone, request));
-        if (user.isAccountClosed()) {
+        // Placeholder name from owner creation: take the real name sent
+        // on partner/customer sign-up so both modes show the same name.
+        if (request.name() != null && !request.name().isBlank()
+                && (user.getName() == null || user.getName().isBlank()
+                        || "Guest".equals(user.getName())
+                        || "Property Owner".equals(user.getName()))) {
+            user.setName(request.name().trim());
+            userRepository.save(user);
+        }
+        // Legacy rejected listing sign-ups were also closed; that must
+        // not block customer/partner OTP login on the same mobile.
+        boolean rejectedListing = user.getRole() == Role.LISTING_PARTNER
+                && "REJECTED".equals(user.getListingApprovalStatus());
+        if (user.isAccountClosed() && !rejectedListing) {
             throw new AccountLockedException(
                     "This account is closed. Please contact BookFarmVilla support.");
         }

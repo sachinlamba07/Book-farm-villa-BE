@@ -32,13 +32,14 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        if (userRepository.existsByEmail(request.email())) {
+        String email = request.email().trim().toLowerCase();
+        if (userRepository.existsByEmail(email)) {
             throw new DuplicateResourceException("An account with this email already exists");
         }
 
         User user = new User();
         user.setName(request.name());
-        user.setEmail(request.email());
+        user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setPhone(request.phone());
         user.setRole(Role.GUEST); // default type is guest, always, for public self-registration
@@ -69,14 +70,16 @@ public class AuthService {
 
     @Transactional(noRollbackFor = {BadCredentialsException.class, AccountLockedException.class})
     public AuthResponse login(LoginRequest request) {
-        User user = userRepository.findByEmailForUpdate(request.email().trim())
+        User user = userRepository.findByEmailForUpdate(request.email().trim().toLowerCase())
                 .orElseThrow(() -> new BadCredentialsException("Invalid email or password"));
 
         if (user.getFailedLoginAttempts() >= MAX_FAILED_LOGIN_ATTEMPTS) {
             throw new AccountLockedException();
         }
 
-        if (user.isAccountClosed()) {
+        boolean listingNotApproved = user.getRole() == Role.LISTING_PARTNER
+                && !"APPROVED".equals(user.getListingApprovalStatus());
+        if (user.isAccountClosed() && !listingNotApproved) {
             throw new AccountLockedException(
                     "This account is closed. Please contact BookFarmVilla support.");
         }

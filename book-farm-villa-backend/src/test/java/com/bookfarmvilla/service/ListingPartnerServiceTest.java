@@ -90,7 +90,7 @@ class ListingPartnerServiceTest {
 
     @Test
     void adminCreatesListingPartnerWithNormalizedMobileAndNoPasswordInResponse() {
-        when(userRepository.existsByEmail("lister@example.com")).thenReturn(false);
+        when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.empty());
         when(userRepository.findByPhone("9812345678")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("secret123")).thenReturn("hash");
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
@@ -111,7 +111,7 @@ class ListingPartnerServiceTest {
 
     @Test
     void publicSignUpStaysWaitingAndNotActive() {
-        when(userRepository.existsByEmail("lister@example.com")).thenReturn(false);
+        when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.empty());
         when(userRepository.findByPhone("9812345678")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("secret123")).thenReturn("hash");
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -130,7 +130,7 @@ class ListingPartnerServiceTest {
 
     @Test
     void signUpAcceptsPdfForAadhaarAndPoliceVerification() {
-        when(userRepository.existsByEmail("lister@example.com")).thenReturn(false);
+        when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.empty());
         when(userRepository.findByPhone("9812345678")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("secret123")).thenReturn("hash");
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -177,7 +177,7 @@ class ListingPartnerServiceTest {
     }
 
     @Test
-    void approveOpensAndRejectClosesWaitingSignUp() {
+    void approveOpensAndRejectBlocksListingOnlyWaitingSignUp() {
         User user = listingPartner(false);
         user.setListingApprovalStatus("WAITING");
         when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(user));
@@ -187,17 +187,53 @@ class ListingPartnerServiceTest {
         user.setListingApprovalStatus("WAITING");
         ListingPartnerAccountResponse rejected = service.rejectAccount(LISTING_PARTNER_ID);
         assertEquals("REJECTED", rejected.approvalStatus());
-        assertTrue(rejected.closed());
+        // Not closed: customer/partner OTP login on same mobile must work.
+        assertFalse(rejected.closed());
         assertFalse(rejected.active());
     }
 
     @Test
     void duplicateMobileIsRejected() {
-        when(userRepository.existsByEmail("lister@example.com")).thenReturn(false);
-        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.of(new User()));
+        User existingListing = new User();
+        existingListing.setRole(Role.LISTING_PARTNER);
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.of(existingListing));
 
         assertThrows(DuplicateResourceException.class, () -> service.createAccount(
                 new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", null, null, null)));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void signUpUpgradesExistingCustomerAccountOnSameMobile() {
+        User customer = new User();
+        customer.setId("customer-1");
+        customer.setName("Customer");
+        customer.setEmail("9812345678@mobile.bookfarmvilla.local");
+        customer.setPhone("9812345678");
+        customer.setRole(Role.GUEST);
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.of(customer));
+        when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("secret123")).thenReturn("hash");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ListingPartnerAccountResponse response = service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, PNG, PDF));
+
+        assertEquals("customer-1", response.id());
+        assertEquals(Role.LISTING_PARTNER, response.role());
+        assertEquals("WAITING", response.approvalStatus());
+        assertEquals("lister@example.com", customer.getEmail());
+    }
+
+    @Test
+    void duplicateEmailIsRejected() {
+        User other = new User();
+        other.setId("other-1");
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.empty());
+        when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.of(other));
+
+        assertThrows(DuplicateResourceException.class, () -> service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, PNG, JPEG)));
         verify(userRepository, never()).save(any());
     }
 

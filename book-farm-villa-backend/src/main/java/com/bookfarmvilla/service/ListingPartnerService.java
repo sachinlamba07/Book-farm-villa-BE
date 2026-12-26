@@ -129,20 +129,27 @@ public class ListingPartnerService {
             CreateListingPartnerRequest request, String approvalStatus,
             DecodedImage aadhaar, DecodedImage profile, DecodedImage police) {
         String email = request.email().trim().toLowerCase();
-        if (userRepository.existsByEmail(email)) {
-            throw new DuplicateResourceException("An account with this email already exists");
-        }
         String mobile = MobileAuthService.normalizePhone(request.mobile());
-        if (userRepository.findByPhone(mobile).isPresent()) {
+        // Same mobile may already be a customer/partner (GUEST) account:
+        // upgrade that same account in place so customer login, bookings
+        // and partner properties keep working on the same number/id.
+        User existingByMobile = userRepository.findByPhone(mobile).orElse(null);
+        if (existingByMobile != null
+                && (existingByMobile.getRole() != Role.GUEST || existingByMobile.isAccountClosed())) {
             throw new DuplicateResourceException("An account with this mobile already exists");
         }
-        User user = new User();
+        User existingByEmail = userRepository.findByEmail(email).orElse(null);
+        if (existingByEmail != null && existingByEmail != existingByMobile) {
+            throw new DuplicateResourceException("An account with this email already exists");
+        }
+        User user = existingByMobile != null ? existingByMobile : new User();
         user.setName(request.name().trim());
         user.setEmail(email);
         user.setPhone(mobile);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setRole(Role.LISTING_PARTNER);
         user.setAccountClosed(false);
+        user.setFailedLoginAttempts(0);
         user.setListingApprovalStatus(approvalStatus);
         if (aadhaar != null) {
             user.setListingAadhaarImage(aadhaar.bytes());
@@ -185,12 +192,16 @@ public class ListingPartnerService {
         return toAccountResponse(userRepository.save(user));
     }
 
-    /** Reject a waiting sign-up: login stays blocked, data retained. */
+    /**
+     * Reject a waiting sign-up: listing login stays blocked by status,
+     * data retained. Account is NOT closed, so customer/partner OTP
+     * login on the same mobile keeps working.
+     */
     @Transactional
     public ListingPartnerAccountResponse rejectAccount(String id) {
         User user = findListingPartner(id);
         user.setListingApprovalStatus("REJECTED");
-        user.setAccountClosed(true);
+        user.setAccountClosed(false);
         return toAccountResponse(userRepository.save(user));
     }
 

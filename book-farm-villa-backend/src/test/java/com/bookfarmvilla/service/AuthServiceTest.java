@@ -108,6 +108,33 @@ class AuthServiceTest {
                 error.getMessage());
     }
 
+    @Test
+    void rejectedListingPartnerLoginShowsNotApprovedAndEmailCaseIgnored() {
+        User user = userWithFailedAttempts(0);
+        user.setRole(Role.LISTING_PARTNER);
+        user.setListingApprovalStatus("REJECTED");
+        user.setAccountClosed(true);
+        when(userRepository.findByEmailForUpdate("guest@example.com")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("correct", "password-hash")).thenReturn(true);
+
+        AccountLockedException error = assertThrows(AccountLockedException.class,
+                () -> authService.login(new LoginRequest(" Guest@Example.com ", "correct")));
+        assertEquals("Your account was not approved. Please contact BookFarmVilla support.",
+                error.getMessage());
+    }
+
+    @Test
+    void approvedListingPartnerCanLogin() {
+        User user = userWithFailedAttempts(0);
+        user.setRole(Role.LISTING_PARTNER);
+        user.setListingApprovalStatus("APPROVED");
+        when(userRepository.findByEmailForUpdate("guest@example.com")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("correct", "password-hash")).thenReturn(true);
+        when(jwtUtil.generateToken("user-id", "guest@example.com", "LISTING_PARTNER")).thenReturn("token");
+
+        assertEquals("token", authService.login(new LoginRequest("guest@example.com", "correct")).token());
+    }
+
     private User userWithFailedAttempts(int attempts) {
         User user = new User();
         user.setId("user-id");

@@ -139,6 +139,28 @@ class MobileAuthServiceTest {
     }
 
     @Test
+    void verifySucceedsForRejectedListingPartnerMobileAndFillsPlaceholderName() {
+        service.requestOtp(new MobileOtpRequest(PHONE));
+        User rejected = new User();
+        rejected.setId("listing-id");
+        rejected.setName("Property Owner");
+        rejected.setEmail("lister@example.com");
+        rejected.setPhone(PHONE);
+        rejected.setRole(Role.LISTING_PARTNER);
+        rejected.setListingApprovalStatus("REJECTED");
+        rejected.setAccountClosed(true);
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.of(rejected));
+        when(jwtUtil.generateToken("listing-id", "lister@example.com", "LISTING_PARTNER"))
+                .thenReturn("token");
+
+        AuthResponse response = service.verifyOtp(
+                new MobileOtpVerifyRequest(PHONE, "1234", "Real Name", null));
+
+        assertEquals("token", response.token());
+        assertEquals("Real Name", response.name());
+    }
+
+    @Test
     void under18SignupIsRejected() {
         service.requestOtp(new MobileOtpRequest(PHONE));
         when(userRepository.findByPhone(PHONE)).thenReturn(Optional.empty());
