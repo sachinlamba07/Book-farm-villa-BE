@@ -15,6 +15,7 @@ import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
 import com.bookfarmvilla.entity.enums.Role;
 import com.bookfarmvilla.exception.AccountLockedException;
+import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.exception.DuplicateResourceException;
 import com.bookfarmvilla.repository.BookingRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
@@ -51,6 +52,9 @@ import static org.mockito.Mockito.when;
 class ListingPartnerServiceTest {
 
     private static final String LISTING_PARTNER_ID = "listing-1";
+    // Tiny valid JPEG/PNG headers for photo validation tests (no real document).
+    private static final String JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+    private static final String PNG = "data:image/png;base64,iVBORw0KGgo=";
     private static final Instant NOW = Instant.parse("2026-12-24T10:00:00Z");
 
     @Mock
@@ -95,7 +99,7 @@ class ListingPartnerServiceTest {
         });
 
         ListingPartnerAccountResponse response = service.createAccount(
-                new CreateListingPartnerRequest("Lister", "lister@example.com", "+91 98123 45678", "secret123"));
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "+91 98123 45678", "secret123", null, null));
 
         assertEquals(Role.LISTING_PARTNER, response.role());
         assertEquals("9812345678", response.mobile());
@@ -112,12 +116,38 @@ class ListingPartnerServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ListingPartnerAccountResponse response = service.signUp(
-                new CreateListingPartnerRequest("Lister", "Lister@Example.com", "9812345678", "secret123"));
+                new CreateListingPartnerRequest("Lister", "Lister@Example.com", "9812345678", "secret123", JPEG, PNG));
 
         assertEquals("WAITING", response.approvalStatus());
         assertTrue(response.waiting());
         assertFalse(response.active());
         assertFalse(response.closed());
+        assertTrue(response.aadhaarUploaded());
+        assertTrue(response.profilePhoto().startsWith("data:image/png;base64,"));
+    }
+
+    @Test
+    void signUpWithoutPhotosIsRejected() {
+        assertThrows(BadRequestException.class, () -> service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", null, PNG)));
+        assertThrows(BadRequestException.class, () -> service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, "  ")));
+        assertThrows(BadRequestException.class, () -> service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123",
+                        "data:image/jpeg;base64,aGVsbG8=", PNG)));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void aadhaarImageServedOnlyThroughServiceLookup() {
+        User user = listingPartner(false);
+        user.setListingAadhaarImage(new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1});
+        user.setListingAadhaarContentType("image/jpeg");
+        when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(user));
+
+        ListingPartnerService.DecodedImage image = service.aadhaarImage(LISTING_PARTNER_ID);
+        assertEquals("image/jpeg", image.contentType());
+        assertEquals(4, image.bytes().length);
     }
 
     @Test
@@ -141,7 +171,7 @@ class ListingPartnerServiceTest {
         when(userRepository.findByPhone("9812345678")).thenReturn(Optional.of(new User()));
 
         assertThrows(DuplicateResourceException.class, () -> service.createAccount(
-                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123")));
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", null, null)));
         verify(userRepository, never()).save(any());
     }
 

@@ -5,8 +5,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 /**
- * ADMIN-only: create a BFV Listing Partner account (email + password
- * login in the listing partner app; mobile is the earning identity).
+ * Create a BFV Listing Partner account: public sign-up (WAITING) or
+ * ADMIN creation. Photos are data-URI/base64 JPEG/PNG; sign-up makes
+ * both compulsory (enforced in the service), admin creation optional.
+ * Aadhaar image is stored privately and never returned publicly.
  */
 public record CreateListingPartnerRequest(
         @NotBlank(message = "Name is required")
@@ -21,6 +23,12 @@ public record CreateListingPartnerRequest(
 
         @NotBlank(message = "Password is required")
         @Size(min = 8, message = "Password must be at least 8 characters")
-        String password
+        String password,
+
+        /** Aadhaar card photo (data URI). Compulsory on sign-up. */
+        String aadhaarImage,
+
+        /** Profile photo (data URI). Compulsory on sign-up. */
+        String profilePhoto
 ) {
 }

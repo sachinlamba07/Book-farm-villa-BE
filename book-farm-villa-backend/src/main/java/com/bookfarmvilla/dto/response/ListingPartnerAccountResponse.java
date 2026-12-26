@@ -4,7 +4,8 @@ import com.bookfarmvilla.entity.enums.Role;
 
 import java.time.Instant;
 
-/** Listing partner account as shown in Admin. Never includes the password. */
+/** Listing partner account as shown in Admin. Never includes the password
+ * or the Aadhaar image (admin fetches that separately, admin-only). */
 public record ListingPartnerAccountResponse(
         String id,
         String name,
@@ -15,6 +16,9 @@ public record ListingPartnerAccountResponse(
         boolean active,
         String approvalStatus,
         boolean waiting,
+        boolean aadhaarUploaded,
+        /** Profile photo data URI for admin face-match; null if none. */
+        String profilePhoto,
         Instant createdAt
 ) {
 }

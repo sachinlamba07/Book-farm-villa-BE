@@ -5,7 +5,9 @@ import com.bookfarmvilla.dto.request.ResetListingPartnerPasswordRequest;
 import com.bookfarmvilla.dto.response.ListingPartnerAccountResponse;
 import com.bookfarmvilla.service.ListingPartnerService;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,6 +52,19 @@ public class AdminListingPartnerController {
     @GetMapping("/waiting")
     public ResponseEntity<List<ListingPartnerAccountResponse>> waiting() {
         return ResponseEntity.ok(listingPartnerService.listWaitingAccounts());
+    }
+
+    /**
+     * Aadhaar card photo. ADMIN-only (class-level), private bytes from
+     * the database, never a public URL; no-store so it is not cached.
+     */
+    @GetMapping("/{id}/aadhaar-image")
+    public ResponseEntity<byte[]> aadhaarImage(@PathVariable String id) {
+        ListingPartnerService.DecodedImage image = listingPartnerService.aadhaarImage(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(image.contentType()))
+                .cacheControl(CacheControl.noStore())
+                .body(image.bytes());
     }
 
     @PostMapping("/{id}/approve")

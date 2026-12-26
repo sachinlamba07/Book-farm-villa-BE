@@ -124,7 +124,8 @@ public class MobileAuthService {
                     "Your account is waiting for approval. Please wait for the BookFarmVilla team to approve it.");
         }
         String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
-        return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole(), user.getPhone());
+        return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole(), user.getPhone(),
+                ListingPartnerService.profilePhotoDataUri(user));
     }
 
     private User createMobileUser(String phone, MobileOtpVerifyRequest request) {

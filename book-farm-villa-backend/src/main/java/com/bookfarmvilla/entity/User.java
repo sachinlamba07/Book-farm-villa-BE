@@ -57,4 +57,22 @@ public class User extends BaseEntity {
      */
     @Column(name = "listing_approval_status", nullable = false, length = 20)
     private String listingApprovalStatus = "APPROVED";
+
+    /**
+     * Aadhaar card photo from listing partner sign-up. PRIVATE: database
+     * bytes only, never a public URL, never in any customer/public/app
+     * response; only the ADMIN-only aadhaar-image endpoint serves it.
+     */
+    @Column(name = "listing_aadhaar_image", columnDefinition = "BYTEA")
+    private byte[] listingAadhaarImage;
+
+    @Column(name = "listing_aadhaar_content_type", length = 50)
+    private String listingAadhaarContentType;
+
+    /** Profile photo from sign-up; admin waiting list + own login only. */
+    @Column(name = "listing_profile_photo", columnDefinition = "BYTEA")
+    private byte[] listingProfilePhoto;
+
+    @Column(name = "listing_profile_photo_content_type", length = 50)
+    private String listingProfilePhotoContentType;
 }

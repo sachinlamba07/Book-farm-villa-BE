@@ -33,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -104,16 +105,25 @@ public class ListingPartnerService {
      */
     @Transactional
     public ListingPartnerAccountResponse signUp(CreateListingPartnerRequest request) {
-        return createListingPartner(request, "WAITING");
+        // Both photos compulsory on sign-up; server enforces even if an
+        // old app version does not send them.
+        DecodedImage aadhaar = decodeImage(request.aadhaarImage(), "Aadhaar card photo");
+        DecodedImage profile = decodeImage(request.profilePhoto(), "Profile photo");
+        return createListingPartner(request, "WAITING", aadhaar, profile);
     }
 
     @Transactional
     public ListingPartnerAccountResponse createAccount(CreateListingPartnerRequest request) {
-        return createListingPartner(request, "APPROVED");
+        DecodedImage aadhaar = request.aadhaarImage() == null || request.aadhaarImage().isBlank()
+                ? null : decodeImage(request.aadhaarImage(), "Aadhaar card photo");
+        DecodedImage profile = request.profilePhoto() == null || request.profilePhoto().isBlank()
+                ? null : decodeImage(request.profilePhoto(), "Profile photo");
+        return createListingPartner(request, "APPROVED", aadhaar, profile);
     }
 
     private ListingPartnerAccountResponse createListingPartner(
-            CreateListingPartnerRequest request, String approvalStatus) {
+            CreateListingPartnerRequest request, String approvalStatus,
+            DecodedImage aadhaar, DecodedImage profile) {
         String email = request.email().trim().toLowerCase();
         if (userRepository.existsByEmail(email)) {
             throw new DuplicateResourceException("An account with this email already exists");
@@ -130,6 +140,14 @@ public class ListingPartnerService {
         user.setRole(Role.LISTING_PARTNER);
         user.setAccountClosed(false);
         user.setListingApprovalStatus(approvalStatus);
+        if (aadhaar != null) {
+            user.setListingAadhaarImage(aadhaar.bytes());
+            user.setListingAadhaarContentType(aadhaar.contentType());
+        }
+        if (profile != null) {
+            user.setListingProfilePhoto(profile.bytes());
+            user.setListingProfilePhotoContentType(profile.contentType());
+        }
         return toAccountResponse(userRepository.save(user));
     }
 
@@ -193,6 +211,77 @@ public class ListingPartnerService {
         return toAccountResponse(userRepository.save(user));
     }
 
+    /** Aadhaar image bytes for the ADMIN-only endpoint; never listed. */
+    @Transactional(readOnly = true)
+    public DecodedImage aadhaarImage(String id) {
+        User user = findListingPartner(id);
+        if (user.getListingAadhaarImage() == null || user.getListingAadhaarImage().length == 0) {
+            throw ResourceNotFoundException.of("Aadhaar image", id);
+        }
+        String type = user.getListingAadhaarContentType() == null
+                ? "image/jpeg" : user.getListingAadhaarContentType();
+        return new DecodedImage(user.getListingAadhaarImage(), type);
+    }
+
+    /** Profile photo as data URI, listing partners only; else null. */
+    public static String profilePhotoDataUri(User user) {
+        if (user.getRole() != Role.LISTING_PARTNER
+                || user.getListingProfilePhoto() == null
+                || user.getListingProfilePhoto().length == 0) {
+            return null;
+        }
+        String type = user.getListingProfilePhotoContentType() == null
+                ? "image/jpeg" : user.getListingProfilePhotoContentType();
+        return "data:" + type + ";base64,"
+                + Base64.getEncoder().encodeToString(user.getListingProfilePhoto());
+    }
+
+    public record DecodedImage(byte[] bytes, String contentType) {
+    }
+
+    private static final int MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+
+    /** Validate a data-URI/base64 JPEG or PNG, max 2 MB decoded. */
+    static DecodedImage decodeImage(String value, String label) {
+        if (value == null || value.isBlank()) {
+            throw new BadRequestException(label + " is required");
+        }
+        String data = value.trim();
+        String declaredType = null;
+        if (data.startsWith("data:")) {
+            int comma = data.indexOf(',');
+            if (comma < 0) {
+                throw new BadRequestException(label + " is not a valid photo");
+            }
+            declaredType = data.substring(5, comma).split(";")[0].trim().toLowerCase();
+            data = data.substring(comma + 1);
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(data);
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException(label + " is not a valid photo");
+        }
+        if (bytes.length == 0 || bytes.length > MAX_IMAGE_BYTES) {
+            throw new BadRequestException(label + " must be under 2 MB");
+        }
+        String type = detectImageType(bytes);
+        if (type == null || (declaredType != null && !declaredType.equals(type))) {
+            throw new BadRequestException(label + " must be a JPEG or PNG photo");
+        }
+        return new DecodedImage(bytes, type);
+    }
+
+    private static String detectImageType(byte[] b) {
+        if (b.length >= 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) {
+            return "image/jpeg";
+        }
+        if (b.length >= 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') {
+            return "image/png";
+        }
+        return null;
+    }
+
     private User findListingPartner(String id) {
         return userRepository.findById(id)
                 .filter(user -> user.getRole() == Role.LISTING_PARTNER)
@@ -206,6 +295,8 @@ public class ListingPartnerService {
                 !user.isAccountClosed() && "APPROVED".equals(user.getListingApprovalStatus()),
                 user.getListingApprovalStatus(),
                 "WAITING".equals(user.getListingApprovalStatus()),
+                user.getListingAadhaarImage() != null && user.getListingAadhaarImage().length > 0,
+                profilePhotoDataUri(user),
                 user.getCreatedAt());
     }
 
