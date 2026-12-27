@@ -8,8 +8,11 @@ import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.exception.DuplicateResourceException;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
+import com.bookfarmvilla.entity.PropertyBlockedDate;
 import com.bookfarmvilla.repository.BookingRepository;
+import com.bookfarmvilla.repository.PropertyBlockedDateRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -24,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,8 +43,18 @@ class PropertyAvailabilityServiceTest {
     @Mock
     private PropertyRepository propertyRepository;
 
+    @Mock
+    private PropertyBlockedDateRepository blockedDateRepository;
+
     @InjectMocks
     private PropertyAvailabilityService service;
+
+    @BeforeEach
+    void noBlockedDatesByDefault() {
+        lenient().when(blockedDateRepository
+                        .findByProperty_IdAndBlockedDateBetweenOrderByBlockedDateAsc(any(), any(), any()))
+                .thenReturn(List.of());
+    }
 
     @Test
     void bookedDatesReturnsNightsExcludingCheckOutDay() {
@@ -130,6 +144,40 @@ class PropertyAvailabilityServiceTest {
         when(propertyRepository.findByIdForUpdate(PROPERTY_ID))
                 .thenReturn(Optional.of(property(ListingStatus.INACTIVE)));
         service.assertAvailable(PROPERTY_ID, LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 12));
+    }
+
+    @Test
+    void bookedDatesMergesPartnerBlockedDates() {
+        when(propertyRepository.findById(PROPERTY_ID)).thenReturn(Optional.of(property(ListingStatus.ACTIVE)));
+        when(bookingRepository.findBlockingBookings(eq(PROPERTY_ID), any(), eq(FROM), eq(TO)))
+                .thenReturn(List.of());
+        PropertyBlockedDate blocked = new PropertyBlockedDate();
+        blocked.setBlockedDate(LocalDate.of(2027, 1, 15));
+        when(blockedDateRepository
+                .findByProperty_IdAndBlockedDateBetweenOrderByBlockedDateAsc(PROPERTY_ID, FROM, TO))
+                .thenReturn(List.of(blocked));
+
+        BookedDatesResponse response = service.bookedDates(PROPERTY_ID, FROM, TO);
+
+        // Blocked night shows as unavailable everywhere, and separately.
+        assertEquals(List.of(LocalDate.of(2027, 1, 15)), response.bookedDates());
+        assertEquals(List.of(LocalDate.of(2027, 1, 15)), response.blockedDates());
+    }
+
+    @Test
+    void assertAvailableRejectsPartnerBlockedDates() {
+        when(propertyRepository.findByIdForUpdate(PROPERTY_ID))
+                .thenReturn(Optional.of(property(ListingStatus.ACTIVE)));
+        when(bookingRepository.findBlockingBookings(eq(PROPERTY_ID), any(), any(), any()))
+                .thenReturn(List.of());
+        PropertyBlockedDate blocked = new PropertyBlockedDate();
+        blocked.setBlockedDate(LocalDate.of(2027, 1, 15));
+        when(blockedDateRepository
+                .findByProperty_IdAndBlockedDateBetweenOrderByBlockedDateAsc(any(), any(), any()))
+                .thenReturn(List.of(blocked));
+
+        assertThrows(DuplicateResourceException.class, () -> service.assertAvailable(
+                PROPERTY_ID, LocalDate.of(2027, 1, 14), LocalDate.of(2027, 1, 16)));
     }
 
     private Property property(ListingStatus status) {
