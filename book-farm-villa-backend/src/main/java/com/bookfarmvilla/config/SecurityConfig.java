@@ -64,9 +64,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
                         // Auth (register is further gated by app.auth.public-registration-enabled)
-                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register", "/api/auth/listing-partner/signup").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register",
+                                "/api/auth/listing-partner/signup")
+                        .permitAll()
                         // Mobile app OTP login (demo OTP until WhatsApp OTP is connected)
-                        .requestMatchers(HttpMethod.POST, "/api/mobile/auth/otp/request", "/api/mobile/auth/otp/verify").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/mobile/auth/otp/request", "/api/mobile/auth/otp/verify")
+                        .permitAll()
 
                         // Public website features
                         .requestMatchers(HttpMethod.POST, "/api/ai/chat").permitAll()
@@ -103,7 +106,14 @@ public class SecurityConfig {
 
     private CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(allowedOrigins);
+        List<String> cleanOrigins = allowedOrigins == null ? List.of()
+                : allowedOrigins.stream()
+                        .filter(origin -> origin != null && !origin.isBlank())
+                        .map(origin -> origin.trim().replaceAll("/+$", ""))
+                        .distinct()
+                        .toList();
+
+        configuration.setAllowedOrigins(cleanOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true);
