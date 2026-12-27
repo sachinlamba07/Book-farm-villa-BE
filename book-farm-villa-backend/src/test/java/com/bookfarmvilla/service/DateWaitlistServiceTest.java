@@ -29,6 +29,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -57,7 +58,7 @@ class DateWaitlistServiceTest {
     @BeforeEach
     void setUp() {
         // 2026-12-27 10:00 IST.
-        when(clock.instant()).thenReturn(Instant.parse("2026-12-27T04:30:00Z"));
+        lenient().when(clock.instant()).thenReturn(Instant.parse("2026-12-27T04:30:00Z"));
     }
 
     @Test
