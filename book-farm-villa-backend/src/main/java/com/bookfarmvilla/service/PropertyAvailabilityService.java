@@ -10,6 +10,7 @@ import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.exception.DuplicateResourceException;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.BookingRepository;
+import com.bookfarmvilla.repository.PropertyBlockedDateRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,11 +44,14 @@ public class PropertyAvailabilityService {
 
     private final BookingRepository bookingRepository;
     private final PropertyRepository propertyRepository;
+    private final PropertyBlockedDateRepository blockedDateRepository;
 
     public PropertyAvailabilityService(BookingRepository bookingRepository,
-                                       PropertyRepository propertyRepository) {
+                                       PropertyRepository propertyRepository,
+                                       PropertyBlockedDateRepository blockedDateRepository) {
         this.bookingRepository = bookingRepository;
         this.propertyRepository = propertyRepository;
+        this.blockedDateRepository = blockedDateRepository;
     }
 
     /**
@@ -86,7 +90,11 @@ public class PropertyAvailabilityService {
                 night = night.plusDays(1);
             }
         }
-        return new BookedDatesResponse(property.getId(), ranges, List.copyOf(nights));
+        // Partner-blocked dates are unavailable too: merge them into the
+        // flattened nights so app + website calendars block them as-is.
+        List<LocalDate> blocked = blockedDates(property.getId(), windowFrom, windowTo);
+        nights.addAll(blocked);
+        return new BookedDatesResponse(property.getId(), ranges, List.copyOf(nights), blocked);
     }
 
     /**
@@ -115,6 +123,21 @@ public class PropertyAvailabilityService {
                         "These dates are already booked for this property. Please choose different dates.");
             }
         }
+        // Partner-blocked nights in [checkIn, checkOut) reject the booking
+        // the same way, on the app and the website alike.
+        if (!blockedDates(propertyId, checkInDate, checkOutDate.minusDays(1)).isEmpty()) {
+            throw new DuplicateResourceException(
+                    "These dates are not available for this property. Please choose different dates.");
+        }
+    }
+
+    /** Partner-blocked nights of one property inside the inclusive window. */
+    private List<LocalDate> blockedDates(String propertyId, LocalDate from, LocalDate to) {
+        return blockedDateRepository
+                .findByProperty_IdAndBlockedDateBetweenOrderByBlockedDateAsc(propertyId, from, to)
+                .stream()
+                .map(com.bookfarmvilla.entity.PropertyBlockedDate::getBlockedDate)
+                .toList();
     }
 
     /** Normalized blocking ranges overlapping the inclusive window [from, to]. */

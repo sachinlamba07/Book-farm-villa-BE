@@ -10,6 +10,7 @@ import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.exception.BadRequestException;
+import com.bookfarmvilla.exception.DuplicateResourceException;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.BookingRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
@@ -32,6 +33,7 @@ public class ReservationService {
     private final PropertyRepository propertyRepository;
     private final BookingRepository bookingRepository;
     private final BookingService bookingService;
+    private final PropertyAvailabilityService availabilityService;
     private final String upiVpa;
     private final String payeeName;
 
@@ -39,12 +41,14 @@ public class ReservationService {
             PropertyRepository propertyRepository,
             BookingRepository bookingRepository,
             BookingService bookingService,
+            PropertyAvailabilityService availabilityService,
             @Value("${app.payment.upi-vpa}") String upiVpa,
             @Value("${app.payment.upi-payee-name}") String payeeName
     ) {
         this.propertyRepository = propertyRepository;
         this.bookingRepository = bookingRepository;
         this.bookingService = bookingService;
+        this.availabilityService = availabilityService;
         this.upiVpa = upiVpa;
         this.payeeName = payeeName;
     }
@@ -62,6 +66,14 @@ public class ReservationService {
         }
 
         long numberOfDays = validateDateRange(checkInDate, checkOutDate);
+        // Booked or partner-blocked dates cannot be quoted on the website
+        // either. Read-only check here (no row lock); submit() re-checks
+        // with the locking guard before creating the booking.
+        if (!availabilityService.bookedDates(property.getId(), checkInDate, checkOutDate.minusDays(1))
+                .bookedDates().isEmpty()) {
+            throw new DuplicateResourceException(
+                    "These dates are not available for this property. Please choose different dates.");
+        }
         BigDecimal totalAmount = startingPrice.multiply(BigDecimal.valueOf(numberOfDays));
 
         return new ReservationQuoteResponse(
@@ -91,6 +103,7 @@ public class ReservationService {
         }
 
         long numberOfDays = validateDateRange(request.checkInDate(), request.checkOutDate());
+        availabilityService.assertAvailable(property.getId(), request.checkInDate(), request.checkOutDate());
         BigDecimal totalAmount = startingPrice.multiply(BigDecimal.valueOf(numberOfDays));
         BigDecimal advanceAmount = calculateAdvanceAmount(totalAmount);
         BookingRequest bookingRequest = new BookingRequest(
