@@ -349,6 +349,13 @@ public class PropertyService {
     }
 
     private String resolveSlug(Property property, String requestedSlug) {
+        // Editing an existing property without a slug keeps its website
+        // URL exactly as it was - never regenerate from title/city.
+        if ((requestedSlug == null || requestedSlug.isBlank())
+                && property.getId() != null && property.getSlug() != null
+                && !property.getSlug().isBlank()) {
+            return property.getSlug();
+        }
         boolean generated = requestedSlug == null || requestedSlug.isBlank();
         String baseSlug = generated
                 ? PropertySlug.from(property.getTitle(), property.getCity())

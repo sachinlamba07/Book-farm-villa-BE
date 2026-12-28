@@ -104,6 +104,11 @@ class MobilePartnerServiceTest {
         // wapas aana chahiye, khaali nahi (28 Dec Farmhouse 1335 case).
         assertEquals("Old saved description", response.content().get(0).description());
         assertEquals("Old Area", response.content().get(0).area());
+        assertEquals("Old full address, Village road", response.content().get(0).address());
+        assertEquals("Old Owner", response.content().get(0).ownerName());
+        assertEquals("9811111111", response.content().get(0).ownerMobile());
+        assertEquals(new BigDecimal("12000"), response.content().get(0).endingPrice());
+        assertEquals(4, response.content().get(0).bedrooms());
         assertEquals(28.61, response.content().get(0).latitude());
         assertEquals(77.20, response.content().get(0).longitude());
         assertEquals(List.of("Swimming Pool"), response.content().get(0).amenities());
@@ -198,6 +203,11 @@ class MobilePartnerServiceTest {
         property.setStatus(ListingStatus.ACTIVE);
         property.setDescription("Old saved description");
         property.setArea("Old Area");
+        property.setAddress("Old full address, Village road");
+        property.setOwnerName("Old Owner");
+        property.setOwnerMobile("9811111111");
+        property.setEndingPrice(new BigDecimal("12000"));
+        property.setBedrooms(4);
         property.setLatitude(28.61);
         property.setLongitude(77.20);
         com.bookfarmvilla.entity.Amenity pool = new com.bookfarmvilla.entity.Amenity();
@@ -336,6 +346,8 @@ class MobilePartnerServiceTest {
         assertEquals("Contact Person", own.getContactName());
         assertEquals("Contact Person", response.contactName());
         assertEquals("My Original Farm", response.originalPropertyName());
+        // Edit form me ending price nahi hai: purani website value mite nahi.
+        assertEquals(new BigDecimal("12000"), own.getEndingPrice());
     }
 
     @Test

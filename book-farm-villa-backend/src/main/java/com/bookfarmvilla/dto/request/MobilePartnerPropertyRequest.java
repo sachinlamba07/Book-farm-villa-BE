@@ -67,7 +67,10 @@ public record MobilePartnerPropertyRequest(
         Integer bedrooms,
 
         /** Null = derive from type (per plate for wedding lawns). */
-        Boolean pricePerPlate
+        Boolean pricePerPlate,
+
+        /** Area/locality, separate from the full address. Blank keeps saved. */
+        String area
 ) {
     /** Old shape kept so existing callers/tests do not break. */
     public MobilePartnerPropertyRequest(String originalPropertyName, String description,
@@ -76,6 +79,6 @@ public record MobilePartnerPropertyRequest(
             String contactName, List<String> amenities, List<String> imageUrls) {
         this(originalPropertyName, description, type, address, city, latitude, longitude,
                 price, weekendPrice, capacity, contactPhone, contactName, amenities, imageUrls,
-                null, null, null, null);
+                null, null, null, null, null);
     }
 }

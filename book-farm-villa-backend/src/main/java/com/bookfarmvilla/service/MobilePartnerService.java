@@ -106,6 +106,7 @@ public class MobilePartnerService {
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", created.id()));
         property.setOwnerUser(owner);
         property.setOwnerMobile(normalizedPhoneOrNull(owner.getPhone()));
+        applyArea(property, request.area());
         applyContactName(property, request.contactName());
         property.setWeekendPrice(normalizeWeekendPrice(request.weekendPrice()));
         applyPriceFields(property, request);
@@ -128,9 +129,16 @@ public class MobilePartnerService {
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", propertyId));
         ListingStatus status = property.getStatus() == ListingStatus.REJECTED
                 ? ListingStatus.PENDING_APPROVAL : property.getStatus();
+        java.math.BigDecimal savedEndingPrice = property.getEndingPrice();
         propertyService.update(propertyId, toPropertyRequest(property.getTitle(), status, request));
         Property saved = propertyRepository.findById(propertyId)
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", propertyId));
+        // Partner edit form has no ending-price field: never wipe the
+        // website's saved ending price while editing other details.
+        if (savedEndingPrice != null) {
+            saved.setEndingPrice(savedEndingPrice);
+        }
+        applyArea(saved, request.area());
         applyContactName(saved, request.contactName());
         saved.setWeekendPrice(normalizeWeekendPrice(request.weekendPrice()));
         applyPriceFields(saved, request);
@@ -255,6 +263,13 @@ public class MobilePartnerService {
      * Venue contact person name. A blank/absent value (older app builds)
      * never wipes the saved name; only a typed name replaces it.
      */
+    /** Blank area never wipes the saved area (old website data). */
+    private void applyArea(Property property, String area) {
+        if (area != null && !area.isBlank()) {
+            property.setArea(area.trim());
+        }
+    }
+
     private void applyContactName(Property property, String contactName) {
         if (contactName != null && !contactName.isBlank()) {
             property.setContactName(contactName.trim());
@@ -274,7 +289,7 @@ public class MobilePartnerService {
         if (request.extraGuestPrice() != null) {
             property.setExtraGuestPrice(request.extraGuestPrice());
         }
-        if (request.bedrooms() != null) {
+        if (request.bedrooms() != null && request.bedrooms() > 0) {
             property.setBedrooms(request.bedrooms());
         }
         if (request.pricePerPlate() != null) {
@@ -515,7 +530,9 @@ public class MobilePartnerService {
                         : property.getImages().stream()
                                 .map(image -> image.getUrl())
                                 .filter(url -> url != null && !url.isBlank())
-                                .toList());
+                                .toList(),
+                property.getOwnerName(),
+                property.getOwnerMobile());
     }
 
     private MobilePartnerBookingResponse toBookingResponse(Booking booking) {

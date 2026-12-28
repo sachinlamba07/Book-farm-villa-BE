@@ -43,7 +43,9 @@ public record MobilePartnerPropertyResponse(
         Double latitude,
         Double longitude,
         List<String> amenities,
-        List<String> imageUrls
+        List<String> imageUrls,
+        String ownerName,
+        String ownerMobile
 ) {
     /** Old shape kept so existing callers/tests do not break. */
     public MobilePartnerPropertyResponse(String id, String slug, String title, PropertyType type,
@@ -54,6 +56,6 @@ public record MobilePartnerPropertyResponse(
         this(id, slug, title, type, city, address, startingPrice, endingPrice, weekendPrice,
                 capacity, originalPropertyName, contactName, contactPhone, status, ratingAverage,
                 ratingCount, createdAt, modifiedAt, null, null, null, null, null,
-                null, null, null, null, List.of(), List.of());
+                null, null, null, null, List.of(), List.of(), null, null);
     }
 }
