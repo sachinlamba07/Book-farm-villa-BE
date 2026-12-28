@@ -116,6 +116,32 @@ class PropertyServicePropertyCodeTest {
         assertNull(own.getRejectionReason());
     }
 
+    @Test
+    void editWithBlankFieldsNeverWipesSavedData() {
+        // Farmhouse 1335 (28 Dec): edit form sent empty description and
+        // original name and the saved values were erased.
+        Property own = property("own-1", "Farmhouse 1335 (4BHK)", "farmhouse-1335-4bhk-gurugram");
+        own.setOriginalPropertyName("Saved Original");
+        own.setDescription("Saved description");
+        own.setAddress("Saved address");
+        when(propertyRepository.findById("own-1")).thenReturn(Optional.of(own));
+        when(propertyRepository.save(any(Property.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        propertyService.update("own-1", new PropertyRequest(
+                null, null, "Farmhouse 1335 (4BHK)", "", "",
+                PropertyType.FARMHOUSE, "", "",
+                null, null,
+                null, null, null,
+                "", ListingStatus.ACTIVE, null,
+                java.util.List.of(), java.util.List.of()));
+
+        assertEquals("Saved Original", own.getOriginalPropertyName());
+        assertEquals("Saved description", own.getDescription());
+        assertEquals("Saved address", own.getAddress());
+        assertEquals("Gurugram", own.getCity());
+        assertEquals("9999999999", own.getContactPhone());
+    }
+
     private PropertyRequest request(String title) {
         return new PropertyRequest(
                 null, null, title, "Original Name", "Description",

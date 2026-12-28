@@ -260,26 +260,51 @@ public class PropertyService {
         }
     }
 
+    /**
+     * Blank means "not sent / form field was empty", never "delete the
+     * saved value". Farmhouse 1335 lost its description and original name
+     * when an edit form submitted empty fields (28 Dec), so an edit can
+     * only replace a value with a typed one.
+     */
+    private String keepIfBlank(String saved, String incoming) {
+        return incoming == null || incoming.isBlank() ? saved : incoming.trim();
+    }
+
     private void applyRequest(Property property, PropertyRequest request) {
-        property.setTitle(request.title());
-        property.setCity(request.city());
+        property.setTitle(keepIfBlank(property.getTitle(), request.title()));
+        property.setCity(keepIfBlank(property.getCity(), request.city()));
         property.setSlug(resolveSlug(property, request.slug()));
-        property.setOriginalPropertyName(request.originalPropertyName());
-        property.setDescription(request.description());
-        property.setType(request.type().canonical());
-        property.setAddress(request.address());
-        property.setLatitude(request.latitude());
-        property.setLongitude(request.longitude());
-        property.setStartingPrice(request.startingPrice());
-        property.setEndingPrice(request.endingPrice());
-        property.setCapacity(request.capacity());
-        property.setContactPhone(request.contactPhone());
+        property.setOriginalPropertyName(
+                keepIfBlank(property.getOriginalPropertyName(), request.originalPropertyName()));
+        property.setDescription(keepIfBlank(property.getDescription(), request.description()));
+        if (request.type() != null) {
+            property.setType(request.type().canonical());
+        }
+        property.setAddress(keepIfBlank(property.getAddress(), request.address()));
+        if (request.latitude() != null) {
+            property.setLatitude(request.latitude());
+        }
+        if (request.longitude() != null) {
+            property.setLongitude(request.longitude());
+        }
+        if (request.startingPrice() != null && request.startingPrice().signum() > 0) {
+            property.setStartingPrice(request.startingPrice());
+        }
+        if (request.endingPrice() != null && request.endingPrice().signum() > 0) {
+            property.setEndingPrice(request.endingPrice());
+        }
+        if (request.capacity() != null && request.capacity() > 0) {
+            property.setCapacity(request.capacity());
+        }
+        property.setContactPhone(keepIfBlank(property.getContactPhone(), request.contactPhone()));
         property.setStatus(request.status() != null ? request.status() : ListingStatus.ACTIVE);
         if (property.getStatus() != ListingStatus.REJECTED) {
             property.setRejectionReason(null);
         }
 
-        if (request.amenityIds() != null || request.amenities() != null) {
+        boolean amenitiesSent = (request.amenityIds() != null && !request.amenityIds().isEmpty())
+                || (request.amenities() != null && !request.amenities().isEmpty());
+        if (amenitiesSent) {
             Set<Amenity> amenities = new HashSet<>();
             if (request.amenityIds() != null) {
                 Set<Amenity> amenitiesById = new HashSet<>(amenityRepository.findAllById(request.amenityIds()));
@@ -305,7 +330,7 @@ public class PropertyService {
             property.setAmenities(amenities);
         }
 
-        if (request.imageUrls() != null) {
+        if (request.imageUrls() != null && !request.imageUrls().isEmpty()) {
             property.getImages().clear();
             for (int i = 0; i < request.imageUrls().size(); i++) {
                 PropertyImage image = new PropertyImage();
