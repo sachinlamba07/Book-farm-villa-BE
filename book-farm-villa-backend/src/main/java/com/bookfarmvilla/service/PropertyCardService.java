@@ -133,7 +133,8 @@ public class PropertyCardService {
                 property.latitude(), property.longitude(), property.city(), property.address(),
                 property.capacity(), amenities, property.startingPrice(), property.endingPrice(),
                 averageRating, reviewCount, imageUrls,
-                effectiveSale
+                effectiveSale, property.weekendPrice(), property.minGuests(),
+                property.extraGuestPrice(), property.pricePerPlate(), property.bedrooms()
         );
     }
 }

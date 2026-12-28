@@ -2,6 +2,7 @@ package com.bookfarmvilla.entity;
 
 import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.ReferralEarningSource;
+import com.bookfarmvilla.util.EarningUnlock;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -21,11 +22,11 @@ import java.time.Instant;
  * One Refer &amp; Earn earning for one booking and source (referral /
  * creator coupon / listing). Base is the venue amount, excluding GST and
  * coupon/discount, same as the Slice 3 partner money split. Pending
- * until checkout/completion: {@code availableAt} is modelled from the
- * check-out date at end time (default 11:00 AM IST) + 12 hours because
- * Booking has no checkout timestamp yet; a booking marked COMPLETED
- * releases the earning immediately. Cancelled bookings count towards
- * no balance. Availability is computed at read time, never stored.
+ * until the partner taps Check-out (opens immediately) or 24 hours
+ * after the Check-in tap (Nitin rule, 28 Dec); see EarningUnlock for
+ * the read-time rule that also frees rows stored under the old
+ * modelled check-out + 12 hours time. Cancelled bookings count
+ * towards no balance. Availability is computed at read time.
  */
 @Entity
 @Table(name = "referral_earnings")
@@ -71,15 +72,9 @@ public class ReferralEarning extends BaseEntity {
     @Column(name = "available_at", nullable = false)
     private Instant availableAt;
 
-    /** Pending until checkout/completion; cancelled never becomes available. */
+    /** Pending until check-out / check-in + 24h; cancelled never opens. */
     public boolean isAvailableAt(Instant now) {
-        if (booking != null && booking.getStatus() == BookingStatus.CANCELLED) {
-            return false;
-        }
-        if (booking != null && booking.getStatus() == BookingStatus.COMPLETED) {
-            return true;
-        }
-        return !now.isBefore(availableAt);
+        return EarningUnlock.isOpen(availableAt, booking, now);
     }
 
     public boolean isCancelled() {

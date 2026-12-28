@@ -25,6 +25,7 @@ import com.bookfarmvilla.repository.PayoutDetailsRepository;
 import com.bookfarmvilla.repository.PayoutRequestRepository;
 import com.bookfarmvilla.repository.ReferralEarningRepository;
 import com.bookfarmvilla.repository.UserRepository;
+import com.bookfarmvilla.util.EarningUnlock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -50,11 +51,11 @@ import java.util.Optional;
  * GST. The advance split of the venue amount is 20% partner withdrawal
  * share + 10% company commission + 10% locked. The withdrawal share opens
  * 7 days before the booking (check-in) date at 2:00 PM IST. The locked part
- * opens at checkout/completion + 12 hours; Booking has no checkout
- * timestamp or partner check-out action yet, so lockedOpensAt is modelled
- * from checkOutDate at endTime (default 11:00 AM IST, the farmhouse
- * check-out time) + 12 hours, and availability is time-based. Cancelled
- * bookings' earnings count towards no balance.
+ * opens immediately on the partner's Check-out tap, or 24 hours after the
+ * Check-in tap if Check-out is never tapped (Nitin rule, 28 Dec); see
+ * EarningUnlock for the read-time rule that also frees rows stored under
+ * the old modelled check-out + 12 hours time. Cancelled bookings'
+ * earnings count towards no balance.
  *
  * Balances are always computed from earnings + payout requests, never
  * stored: available = unlocked earning parts - REQUESTED payouts - PAID
@@ -73,7 +74,6 @@ public class PartnerMoneyService {
     private static final BigDecimal COMMISSION_PERCENT = new BigDecimal("10");
     private static final BigDecimal LOCKED_PERCENT = new BigDecimal("10");
     private static final LocalTime WITHDRAWAL_OPEN_TIME = LocalTime.of(14, 0);
-    private static final LocalTime DEFAULT_CHECK_OUT_TIME = LocalTime.of(11, 0);
 
     private final PartnerEarningRepository earningRepository;
     private final PayoutRequestRepository payoutRepository;
@@ -328,7 +328,7 @@ public class PartnerMoneyService {
             } else {
                 locked = locked.add(earning.getWithdrawalShareAmount());
             }
-            if (!now.isBefore(earning.getLockedOpensAt())) {
+            if (EarningUnlock.isOpen(earning.getLockedOpensAt(), earning.getBooking(), now)) {
                 unlocked = unlocked.add(earning.getLockedAmount());
             } else {
                 locked = locked.add(earning.getLockedAmount());
@@ -381,17 +381,13 @@ public class PartnerMoneyService {
     }
 
     /**
-     * Checkout/completion + 12 hours, modelled from checkOutDate at endTime
-     * (default 11:00 AM IST) because Booking has no checkout timestamp yet.
+     * Modelled locked-part unlock for a new row: later of scheduled
+     * check-in + 24 hours and scheduled check-out (EarningUnlock). A
+     * Check-out tap moves it to that moment, a Check-in tap to
+     * check-in + 24 hours, whichever comes first.
      */
     private Instant lockedOpensAt(Booking booking) {
-        LocalDate checkOutDate = booking.getCheckOutDate() != null
-                ? booking.getCheckOutDate()
-                : (booking.getCheckInDate() != null ? booking.getCheckInDate() : booking.getBookingDate());
-        LocalTime checkOutTime = booking.getEndTime() != null
-                ? booking.getEndTime()
-                : DEFAULT_CHECK_OUT_TIME;
-        return checkOutDate.atTime(checkOutTime).atZone(IST).plusHours(12).toInstant();
+        return EarningUnlock.modelled(booking);
     }
 
     private PartnerEarningResponse toEarningResponse(PartnerEarning earning, Instant now) {
@@ -409,9 +405,9 @@ public class PartnerMoneyService {
                 earning.getCommissionAmount(),
                 earning.getLockedAmount(),
                 earning.getWithdrawalOpensAt(),
-                earning.getLockedOpensAt(),
+                EarningUnlock.effective(earning.getLockedOpensAt(), booking, now),
                 !cancelled && !now.isBefore(earning.getWithdrawalOpensAt()),
-                !cancelled && !now.isBefore(earning.getLockedOpensAt()),
+                EarningUnlock.isOpen(earning.getLockedOpensAt(), booking, now),
                 earning.getCreatedAt());
     }
 

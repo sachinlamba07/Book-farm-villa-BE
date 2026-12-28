@@ -86,7 +86,8 @@ public class MobileBookingService {
                 user.getPhone(),
                 request.transactionReference(),
                 request.checkInDate(),
-                request.checkOutDate()));
+                request.checkOutDate(),
+                request.guests()));
 
         Booking booking = bookingRepository.findById(reservation.bookingId())
                 .orElseThrow(() -> ResourceNotFoundException.of("Booking", reservation.bookingId()));

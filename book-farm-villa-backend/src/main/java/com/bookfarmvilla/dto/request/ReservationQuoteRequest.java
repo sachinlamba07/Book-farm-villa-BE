@@ -2,6 +2,7 @@ package com.bookfarmvilla.dto.request;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 
 import java.time.LocalDate;
 
@@ -13,6 +14,13 @@ public record ReservationQuoteRequest(
         LocalDate checkInDate,
 
         @NotNull(message = "Check-out date is required")
-        LocalDate checkOutDate
+        LocalDate checkOutDate,
+
+        /** Optional: old website calls without guests keep the base price. */
+        @Positive(message = "Guests must be positive")
+        Integer guests
 ) {
+    public ReservationQuoteRequest(String propertyId, LocalDate checkInDate, LocalDate checkOutDate) {
+        this(propertyId, checkInDate, checkOutDate, null);
+    }
 }

@@ -21,6 +21,9 @@ public interface UserRepository extends JpaRepository<User, String> {
     List<User> findByRoleAndListingApprovalStatusOrderByCreatedAtDesc(
             Role role, String listingApprovalStatus);
     Optional<User> findByPhone(String phone);
+
+    /** Same mobile stored in another format (+91 / 91 prefix) by an older flow. */
+    Optional<User> findFirstByPhoneInOrderByCreatedAtAsc(java.util.Collection<String> phones);
     boolean existsByEmail(String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

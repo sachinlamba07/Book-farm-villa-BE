@@ -1,6 +1,7 @@
 package com.bookfarmvilla.repository;
 
 import com.bookfarmvilla.dto.response.PropertyCardAmenityRow;
+import com.bookfarmvilla.dto.response.PropertyCodeRow;
 import com.bookfarmvilla.dto.response.PropertyDetailSummaryRow;
 import com.bookfarmvilla.dto.response.PropertyImageResponse;
 import com.bookfarmvilla.dto.response.PropertyTypeCountRow;
@@ -23,7 +24,8 @@ public interface PropertyRepository extends JpaRepository<Property, String>, Jpa
             select new com.bookfarmvilla.dto.response.PropertyDetailSummaryRow(
                 p.id, p.slug, p.title, p.description, p.type, p.address, p.city,
                 p.latitude, p.longitude, p.startingPrice, p.endingPrice, p.capacity,
-                p.status, p.ratingAverage, p.ratingCount, p.createdAt, p.modifiedAt)
+                p.status, p.ratingAverage, p.ratingCount, p.createdAt, p.modifiedAt,
+                p.weekendPrice, p.minGuests, p.extraGuestPrice, p.pricePerPlate, p.bedrooms)
             from Property p
             where p.id = :identifier or p.slug = :identifier
             """)
@@ -53,6 +55,9 @@ public interface PropertyRepository extends JpaRepository<Property, String>, Jpa
     /** Admin owner-linking: old listings not yet assigned to a partner login. */
     Page<Property> findByOwnerUserIsNullOrderByCreatedAtDesc(Pageable pageable);
 
+    /** Owner claim on login: properties submitted with this owner mobile. */
+    List<Property> findByOwnerMobile(String ownerMobile);
+
     @Query("""
             select new com.bookfarmvilla.dto.response.PropertyCardAmenityRow(property.id, amenity.name)
             from Property property join property.amenities amenity
@@ -64,6 +69,31 @@ public interface PropertyRepository extends JpaRepository<Property, String>, Jpa
     /** Titles of one type, used to assign the next public code (e.g. Farmhouse 1344). */
     @Query("select property.title from Property property where property.type = :type")
     List<String> findTitlesByType(@Param("type") PropertyType type);
+
+    /** Slugs of one type, backup source for the next public code. */
+    @Query("select property.slug from Property property where property.type = :type")
+    List<String> findSlugsByType(@Param("type") PropertyType type);
+
+    /**
+     * Id, title and slug of every property in every status, so a public
+     * code already registered on a waiting/rejected property is also
+     * never handed out again.
+     */
+    @Query("""
+            select new com.bookfarmvilla.dto.response.PropertyCodeRow(
+                property.id, property.title, property.slug)
+            from Property property
+            """)
+    List<PropertyCodeRow> findAllPropertyCodes();
+
+    /**
+     * Serializes public-code assignment inside one series until the
+     * caller's transaction commits, so two properties submitted at the
+     * same moment cannot both read the same highest code and take it.
+     * Must be called inside a transaction.
+     */
+    @Query(value = "select pg_advisory_xact_lock(hashtext(:lockKey))", nativeQuery = true)
+    void lockPropertyCodeSeries(@Param("lockKey") String lockKey);
 
     /** Distinct cities of ACTIVE properties, for the city filter dropdown. */
     @Query("""

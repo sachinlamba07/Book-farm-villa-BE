@@ -33,6 +33,13 @@ public interface BookingRepository extends JpaRepository<Booking, String>, JpaSp
     Optional<Booking> findOwnByIdOrNumber(@Param("idOrNumber") String idOrNumber,
                                           @Param("ownerUserId") String ownerUserId);
 
+    /**
+     * Auto-complete: confirmed bookings checked in at or before the
+     * cutoff whose partner never tapped Check-out.
+     */
+    List<Booking> findByStatusAndPartnerCheckinAtLessThanEqualAndPartnerCheckoutAtIsNull(
+            BookingStatus status, java.time.Instant cutoff);
+
     /** BFV Listing Partner app: bookings only on properties they listed. */
     @Query("select booking from Booking booking join booking.property property "
             + "where property.listingReferrerUser.id = :listingReferrerUserId "

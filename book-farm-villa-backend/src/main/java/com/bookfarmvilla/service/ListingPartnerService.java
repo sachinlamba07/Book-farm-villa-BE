@@ -454,6 +454,10 @@ public class ListingPartnerService {
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", created.id()));
         property.setOwnerUser(owner);
         property.setOwnerName(blankToNull(request.ownerName()));
+        // Number bhi property par save karo, sirf owner account link par
+        // nahi - link kabhi miss ho jaye to bhi number gayab nahi hoga
+        // aur owner isi number se login karke property claim kar lega.
+        property.setOwnerMobile(ownerMobile);
         property.setContactName(blankToNull(request.contactName()));
         property.setArea(blankToNull(request.area()));
         property.setWeekendPrice(request.weekendPrice());
@@ -556,17 +560,24 @@ public class ListingPartnerService {
      * the owner later claims by logging in with OTP on the same number.
      */
     private User findOrCreateOwner(String ownerMobile, String ownerName) {
-        return userRepository.findByPhone(ownerMobile).orElseGet(() -> {
-            User owner = new User();
-            owner.setName(ownerName == null || ownerName.isBlank() ? "Property Owner" : ownerName.trim());
-            // Placeholder unique email: the users table requires one (same
-            // pattern as mobile OTP users); this address is never mailed to.
-            owner.setEmail(ownerMobile + "@mobile.bookfarmvilla.local");
-            owner.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
-            owner.setPhone(ownerMobile);
-            owner.setRole(Role.GUEST);
-            return userRepository.save(owner);
-        });
+        // Purana account number ko +91 / 91 format me rakhe ho sakta hai;
+        // exact 10-digit miss ho jaye to duplicate placeholder ban jata
+        // tha aur owner login par property uske asli account me nahi
+        // dikhti thi. Teeno format check karo, naya account aakhri raasta.
+        return userRepository.findFirstByPhoneInOrderByCreatedAtAsc(List.of(
+                        ownerMobile, "+91" + ownerMobile, "91" + ownerMobile))
+                .orElseGet(() -> {
+                    User owner = new User();
+                    owner.setName(ownerName == null || ownerName.isBlank()
+                            ? "Property Owner" : ownerName.trim());
+                    // Placeholder unique email: the users table requires one
+                    // (same pattern as mobile OTP users); never mailed to.
+                    owner.setEmail(ownerMobile + "@mobile.bookfarmvilla.local");
+                    owner.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
+                    owner.setPhone(ownerMobile);
+                    owner.setRole(Role.GUEST);
+                    return userRepository.save(owner);
+                });
     }
 
     private ListingPartnerPropertyResponse toPropertyResponse(Property property) {
@@ -598,10 +609,15 @@ public class ListingPartnerService {
                 property.getAmenities().stream().map(amenity -> amenity.getName()).sorted().toList(),
                 property.getOwnerName() != null ? property.getOwnerName()
                         : owner != null ? owner.getName() : null,
-                owner != null ? owner.getPhone() : null,
+                // Form me dala number hi pehle; owner account link miss
+                // ho to bhi Your Listed par number dikhega.
+                property.getOwnerMobile() != null && !property.getOwnerMobile().isBlank()
+                        ? property.getOwnerMobile()
+                        : owner != null ? owner.getPhone() : null,
                 property.getContactName(),
                 property.getContactPhone(),
-                property.getCreatedAt());
+                property.getCreatedAt(),
+                property.getStatus() == ListingStatus.REJECTED ? property.getRejectionReason() : null);
     }
 
     private String blankToNull(String value) {

@@ -80,6 +80,14 @@ public class Property extends BaseEntity {
     private ListingStatus status = ListingStatus.ACTIVE;
 
     /**
+     * Why the team rejected this listing (admin reject). Shown only to
+     * the partner/listing partner who submitted it, never to customers.
+     * Cleared when the property leaves REJECTED (approve or edit-resubmit).
+     */
+    @Column(name = "rejection_reason", length = 500)
+    private String rejectionReason;
+
+    /**
      * Optional link to the property owner's login (mobile app Partner Mode).
      * Nullable/additive: existing website listings keep this null until the
      * team assigns an owner.
@@ -123,6 +131,17 @@ public class Property extends BaseEntity {
     /** Owner name as submitted by the listing partner (owner login is ownerUser). */
     @Column(name = "owner_name")
     private String ownerName;
+
+    /**
+     * Owner mobile (10 digits) as submitted by the listing partner.
+     * Kept on the property itself, not only through ownerUser, so the
+     * number never disappears from the listing/admin view and the owner
+     * logging in with this number can claim the property even if the
+     * owner_user_id link was missing or pointed at a duplicate account.
+     * Never sent to customers/public APIs.
+     */
+    @Column(name = "owner_mobile", length = 20)
+    private String ownerMobile;
 
     /** True when price is per plate (wedding lawns); null = not set by submitter. */
     @Column(name = "price_per_plate")

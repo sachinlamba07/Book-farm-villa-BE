@@ -18,6 +18,7 @@ import com.bookfarmvilla.dto.response.PropertyResponse;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.entity.PartnerEarning;
+import com.bookfarmvilla.entity.ReferralEarning;
 import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.repository.PartnerEarningRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
@@ -116,8 +117,36 @@ class MobilePartnerServiceTest {
     }
 
     @Test
+    void ownerLoginClaimsPropertySubmittedWithThatOwnerMobile() {
+        // Listing Partner app me owner number dala tha, par owner link
+        // miss tha: owner usi number se login kare to property uske
+        // Partner Mode me jud kar dikhni chahiye.
+        Pageable pageable = PageRequest.of(0, 20);
+        User owner = new User();
+        owner.setId(PARTNER_ID);
+        owner.setPhone("9811111111");
+        Property submitted = property();
+        submitted.setOwnerMobile("9811111111");
+        submitted.setOwnerUser(null);
+        when(userRepository.findById(PARTNER_ID)).thenReturn(Optional.of(owner));
+        when(propertyRepository.findByOwnerMobile("9811111111"))
+                .thenReturn(List.of(submitted));
+        when(propertyRepository.save(any(Property.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        when(propertyRepository.findByOwnerUserId(PARTNER_ID, pageable))
+                .thenReturn(new PageImpl<>(List.of(submitted), pageable, 1));
+
+        PageResponse<MobilePartnerPropertyResponse> response =
+                service.listOwnProperties(PARTNER_ID, pageable);
+
+        assertEquals(1, response.totalElements());
+        assertEquals(owner, submitted.getOwnerUser());
+    }
+
+    @Test
     void bookingsAreScopedToLoggedInPartnersProperties() {
         Pageable pageable = PageRequest.of(0, 20);
+        when(clock.instant()).thenReturn(Instant.parse("2026-12-28T08:30:00Z"));
         when(bookingRepository.findByPropertyOwnerUserId(PARTNER_ID, pageable))
                 .thenReturn(new PageImpl<>(List.of(booking()), pageable, 1));
 
@@ -135,6 +164,7 @@ class MobilePartnerServiceTest {
     @Test
     void partnerWithNoPropertyBookingsGetsEmptyList() {
         Pageable pageable = PageRequest.of(0, 20);
+        when(clock.instant()).thenReturn(Instant.parse("2026-12-28T08:30:00Z"));
         when(bookingRepository.findByPropertyOwnerUserId(OTHER_PARTNER_ID, pageable))
                 .thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
@@ -183,8 +213,10 @@ class MobilePartnerServiceTest {
         User owner = new User();
         owner.setId(PARTNER_ID);
         when(userRepository.findById(PARTNER_ID)).thenReturn(Optional.of(owner));
+        // Bedroom-suffix titles count too: 1343 is taken, next is 1344,
+        // never a code that is already registered.
         when(propertyRepository.findTitlesByType(PropertyType.FARMHOUSE))
-                .thenReturn(List.of("Farmhouse 1342", "Farmhouse 1343"));
+                .thenReturn(List.of("Farmhouse 1329", "Farmhouse 1342 (4BHK)", "Farmhouse 1343 (2BHK)"));
         Property saved = property();
         saved.setTitle("Farmhouse 1344");
         saved.setStatus(ListingStatus.PENDING_APPROVAL);
@@ -327,7 +359,7 @@ class MobilePartnerServiceTest {
     }
 
     @Test
-    void checkInOnBookingDayAndCheckOutCompletesAndOpensLockedEarlier() {
+    void checkInOnBookingDayAndCheckOutCompletesAndOpensMoneyImmediately() {
         Booking own = booking();
         own.setCheckInDate(LocalDate.of(2026, 12, 28));
         own.setCheckOutDate(LocalDate.of(2026, 12, 29));
@@ -343,14 +375,69 @@ class MobilePartnerServiceTest {
 
         PartnerEarning earning = new PartnerEarning();
         earning.setLockedOpensAt(Instant.parse("2026-12-29T17:30:00Z"));
+        ReferralEarning referral = new ReferralEarning();
+        referral.setBooking(own);
+        referral.setAvailableAt(Instant.parse("2026-12-29T17:30:00Z"));
         when(partnerEarningRepository.findByBookingId("booking-1")).thenReturn(Optional.of(earning));
-        when(referralEarningRepository.findByBookingId("booking-1")).thenReturn(List.of());
+        when(referralEarningRepository.findByBookingId("booking-1")).thenReturn(List.of(referral));
 
         var checkedOut = service.checkOutOwnBooking(PARTNER_ID, "BFV-1");
         assertEquals(now, checkedOut.partnerCheckoutAt());
         assertEquals(BookingStatus.COMPLETED, checkedOut.status());
-        // Locked opens check-out + 12h, earlier than the modelled time.
-        assertEquals(now.plusSeconds(12 * 3600), earning.getLockedOpensAt());
+        // Nitin rule: check-out tap opens every earning immediately -
+        // partner locked 10% and referral/creator/listing alike.
+        assertEquals(now, earning.getLockedOpensAt());
+        assertEquals(now, referral.getAvailableAt());
+    }
+
+    @Test
+    void checkInSchedulesUnlock24HoursLaterIfNoCheckOut() {
+        Booking own = booking();
+        own.setCheckInDate(LocalDate.of(2026, 12, 28));
+        own.setCheckOutDate(LocalDate.of(2026, 12, 29));
+        Instant now = Instant.parse("2026-12-28T08:30:00Z");
+        when(bookingRepository.findOwnByIdOrNumber("BFV-1", PARTNER_ID)).thenReturn(Optional.of(own));
+        when(clock.instant()).thenReturn(now);
+        when(clock.withZone(ZoneId.of("Asia/Kolkata")))
+                .thenReturn(Clock.fixed(now, ZoneId.of("Asia/Kolkata")));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
+        PartnerEarning earning = new PartnerEarning();
+        earning.setLockedOpensAt(Instant.parse("2026-12-29T17:30:00Z"));
+        ReferralEarning referral = new ReferralEarning();
+        referral.setBooking(own);
+        referral.setAvailableAt(Instant.parse("2026-12-29T17:30:00Z"));
+        when(partnerEarningRepository.findByBookingId("booking-1")).thenReturn(Optional.of(earning));
+        when(referralEarningRepository.findByBookingId("booking-1")).thenReturn(List.of(referral));
+
+        service.checkInOwnBooking(PARTNER_ID, "BFV-1");
+
+        assertEquals(now.plusSeconds(24 * 3600), earning.getLockedOpensAt());
+        assertEquals(now.plusSeconds(24 * 3600), referral.getAvailableAt());
+    }
+
+    @Test
+    void bookingAutoCompletes24HoursAfterCheckInWithoutCheckOut() {
+        Booking own = booking();
+        Instant checkin = Instant.parse("2026-12-28T08:30:00Z");
+        own.setPartnerCheckinAt(checkin);
+        Instant now = checkin.plusSeconds(25 * 3600);
+        when(clock.instant()).thenReturn(now);
+        when(bookingRepository
+                .findByStatusAndPartnerCheckinAtLessThanEqualAndPartnerCheckoutAtIsNull(
+                        BookingStatus.CONFIRMED, now.minusSeconds(24 * 3600)))
+                .thenReturn(List.of(own));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
+        PartnerEarning earning = new PartnerEarning();
+        earning.setLockedOpensAt(Instant.parse("2026-12-30T17:30:00Z"));
+        when(partnerEarningRepository.findByBookingId("booking-1")).thenReturn(Optional.of(earning));
+        when(referralEarningRepository.findByBookingId("booking-1")).thenReturn(List.of());
+
+        int completed = service.completeBookingsCheckedInOver24Hours();
+
+        assertEquals(1, completed);
+        assertEquals(BookingStatus.COMPLETED, own.getStatus());
+        assertEquals(null, own.getPartnerCheckoutAt());
+        assertEquals(checkin.plusSeconds(24 * 3600), earning.getLockedOpensAt());
     }
 
     @Test

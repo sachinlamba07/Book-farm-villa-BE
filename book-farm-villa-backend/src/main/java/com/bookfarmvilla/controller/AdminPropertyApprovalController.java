@@ -12,6 +12,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -43,8 +44,18 @@ public class AdminPropertyApprovalController {
         return ResponseEntity.ok(propertyService.setListingStatus(id, ListingStatus.ACTIVE));
     }
 
+    /**
+     * Reject with a reason: POST {"reason": "..."} - the reason is
+     * shown to the submitting partner/listing partner in their app.
+     * Body stays optional so the current Admin button does not break.
+     */
     @PostMapping("/{id}/reject")
-    public ResponseEntity<PropertyResponse> reject(@PathVariable String id) {
-        return ResponseEntity.ok(propertyService.setListingStatus(id, ListingStatus.REJECTED));
+    public ResponseEntity<PropertyResponse> reject(@PathVariable String id,
+            @RequestBody(required = false) RejectPropertyRequest request) {
+        return ResponseEntity.ok(propertyService.setListingStatus(id, ListingStatus.REJECTED,
+                request == null ? null : request.reason()));
+    }
+
+    public record RejectPropertyRequest(String reason) {
     }
 }

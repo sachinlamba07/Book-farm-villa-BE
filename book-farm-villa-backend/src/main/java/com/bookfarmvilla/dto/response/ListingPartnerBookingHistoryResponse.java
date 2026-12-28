@@ -8,8 +8,8 @@ import java.time.LocalDate;
 /**
  * One booking on a property the listing partner listed, with their 1%
  * listing earning. {@code available} follows the existing listing
- * earning rule: pending until checkout/completion (+12 hours modelled),
- * a COMPLETED booking releases immediately, cancelled never available
+ * earning rule: pending until the Check-out tap (opens immediately)
+ * or check-in + 24 hours, cancelled never available
  * (earning shown as zero for a cancelled booking).
  */
 public record ListingPartnerBookingHistoryResponse(

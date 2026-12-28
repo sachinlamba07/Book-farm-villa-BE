@@ -112,8 +112,9 @@ class MobileReferralServiceTest {
         assertMoney("10000", earning.getVenueAmount());
         assertMoney("2", earning.getPercent());
         assertMoney("200", earning.getAmount());
-        // Pending until checkout + 12h: 2026-12-31 11:00 AM IST + 12h = 17:30 UTC.
-        assertEquals(Instant.parse("2026-12-31T17:30:00Z"), earning.getAvailableAt());
+        // Pending until check-in (30 Dec 2:00 PM IST) + 24 hours =
+        // 31 Dec 2:00 PM IST = 08:30 UTC (check-out tap opens sooner).
+        assertEquals(Instant.parse("2026-12-31T08:30:00Z"), earning.getAvailableAt());
         assertFalse(earning.isAvailableAt(NOW));
     }
 

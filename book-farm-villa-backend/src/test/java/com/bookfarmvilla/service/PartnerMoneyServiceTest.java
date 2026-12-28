@@ -96,8 +96,9 @@ class PartnerMoneyServiceTest {
         assertEquals(PARTNER_ID, earning.getPartnerUser().getId());
         // Check-in 2026-12-30, minus 7 days, 2:00 PM IST = 08:30 UTC.
         assertEquals(Instant.parse("2026-12-23T08:30:00Z"), earning.getWithdrawalOpensAt());
-        // Check-out 2026-12-31 at default 11:00 AM IST + 12 hours = 17:30 UTC.
-        assertEquals(Instant.parse("2026-12-31T17:30:00Z"), earning.getLockedOpensAt());
+        // Locked opens check-in (30 Dec 2:00 PM IST) + 24 hours = 31 Dec
+        // 2:00 PM IST, later than check-out 31 Dec 11:00 AM IST.
+        assertEquals(Instant.parse("2026-12-31T08:30:00Z"), earning.getLockedOpensAt());
     }
 
     @Test
@@ -180,6 +181,31 @@ class PartnerMoneyServiceTest {
         assertMoney("1000", response.totalCommissionAmount());
         assertEquals(1, response.earnings().totalElements());
         assertTrue(response.earnings().content().get(0).withdrawalAvailable());
+    }
+
+    @Test
+    void oldLockedRowOpensAfterBookingDayEvenWithOldStoredTime() {
+        // Regression (Nitin screenshot, 28 Dec): Money History said the
+        // locked share was Available, but the summary still counted it
+        // as Locked (old stored check-out + 12h time) and it could not
+        // be withdrawn. Booking 22 -> 23 Dec, stored locked time
+        // 23 Dec 11:00 PM IST; at NOW (24 Dec) all of it is available.
+        Pageable pageable = PageRequest.of(0, 20);
+        PartnerEarning earning = earning();
+        earning.getBooking().setCheckInDate(LocalDate.of(2026, 12, 22));
+        earning.getBooking().setCheckOutDate(LocalDate.of(2026, 12, 23));
+        earning.setWithdrawalOpensAt(Instant.parse("2026-12-15T08:30:00Z"));
+        earning.setLockedOpensAt(Instant.parse("2026-12-23T17:30:00Z"));
+        when(earningRepository.findByPartnerUserId(PARTNER_ID)).thenReturn(List.of(earning));
+        when(earningRepository.findByPartnerUserId(PARTNER_ID, pageable))
+                .thenReturn(new PageImpl<>(List.of(earning), pageable, 1));
+        when(payoutRepository.findByUserId(PARTNER_ID)).thenReturn(List.of());
+
+        PartnerEarningsResponse response = service.getEarnings(PARTNER_ID, pageable);
+
+        assertMoney("3000", response.availableBalance());
+        assertMoney("0", response.lockedBalance());
+        assertTrue(response.earnings().content().get(0).lockedAvailable());
     }
 
     @Test

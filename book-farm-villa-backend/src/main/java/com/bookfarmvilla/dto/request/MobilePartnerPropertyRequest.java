@@ -55,6 +55,27 @@ public record MobilePartnerPropertyRequest(
                 @Size(max = 100, message = "Amenity names must be at most 100 characters") String> amenities,
 
         List<@NotBlank(message = "Image URLs must not be blank")
-                @Size(max = 1024, message = "Image URLs must be at most 1024 characters") String> imageUrls
+                @Size(max = 1024, message = "Image URLs must be at most 1024 characters") String> imageUrls,
+
+        @Positive(message = "Minimum guests must be positive")
+        Integer minGuests,
+
+        @PositiveOrZero(message = "Extra guest price must be zero or positive")
+        BigDecimal extraGuestPrice,
+
+        @PositiveOrZero(message = "Bedrooms must be zero or positive")
+        Integer bedrooms,
+
+        /** Null = derive from type (per plate for wedding lawns). */
+        Boolean pricePerPlate
 ) {
+    /** Old shape kept so existing callers/tests do not break. */
+    public MobilePartnerPropertyRequest(String originalPropertyName, String description,
+            PropertyType type, String address, String city, Double latitude, Double longitude,
+            BigDecimal price, BigDecimal weekendPrice, Integer capacity, String contactPhone,
+            String contactName, List<String> amenities, List<String> imageUrls) {
+        this(originalPropertyName, description, type, address, city, latitude, longitude,
+                price, weekendPrice, capacity, contactPhone, contactName, amenities, imageUrls,
+                null, null, null, null);
+    }
 }

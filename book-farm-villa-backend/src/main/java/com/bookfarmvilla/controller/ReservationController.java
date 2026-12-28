@@ -30,7 +30,8 @@ public class ReservationController {
         return ResponseEntity.ok(reservationService.quote(
                 request.propertyId(),
                 request.checkInDate(),
-                request.checkOutDate()
+                request.checkOutDate(),
+                request.guests()
         ));
     }
 
