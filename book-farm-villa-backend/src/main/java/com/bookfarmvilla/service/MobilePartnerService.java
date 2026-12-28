@@ -527,6 +527,9 @@ public class MobilePartnerService {
                 amount,
                 advance,
                 balance,
+                venueAmount(booking),
+                gstRate(booking),
+                booking.getGstAmount() != null ? booking.getGstAmount() : BigDecimal.ZERO,
                 booking.getStatus(),
                 booking.getPaymentStatus(),
                 booking.getPartnerAcceptedAt(),
@@ -534,6 +537,25 @@ public class MobilePartnerService {
                 booking.getPartnerCheckoutAt(),
                 booking.getCreatedAt(),
                 booking.getModifiedAt());
+    }
+
+    /** Venue amount excluding GST/coupon: amount + discount - GST. */
+    private BigDecimal venueAmount(Booking booking) {
+        BigDecimal amount = booking.getAmount() != null ? booking.getAmount() : BigDecimal.ZERO;
+        BigDecimal discount = booking.getDiscountAmount() != null
+                ? booking.getDiscountAmount() : BigDecimal.ZERO;
+        BigDecimal gst = booking.getGstAmount() != null ? booking.getGstAmount() : BigDecimal.ZERO;
+        return amount.add(discount).subtract(gst);
+    }
+
+    private int gstRate(Booking booking) {
+        BigDecimal venue = venueAmount(booking);
+        BigDecimal gst = booking.getGstAmount() != null ? booking.getGstAmount() : BigDecimal.ZERO;
+        if (venue.signum() <= 0 || gst.signum() <= 0) {
+            return 0;
+        }
+        return gst.multiply(new BigDecimal("100"))
+                .divide(venue, 0, java.math.RoundingMode.HALF_UP).intValue();
     }
 
     /** Ordering is fixed in the repository query; client sort is ignored. */

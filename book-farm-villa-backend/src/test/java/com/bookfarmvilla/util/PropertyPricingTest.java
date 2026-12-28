@@ -59,6 +59,37 @@ class PropertyPricingTest {
     }
 
     @Test
+    void gstAbove7500PerDayIs18PercentExtra() {
+        // Screenshot case: venue Rs 10,000 for 1 day -> GST Rs 1,800,
+        // customer total Rs 11,800 (advance 40% is on this total).
+        assertEquals(18, PropertyPricing.gstRatePercent(stay(), new BigDecimal("10000"), 1));
+        assertEquals(0, new BigDecimal("1800").compareTo(
+                PropertyPricing.gstAmount(stay(), new BigDecimal("10000"), 1)));
+    }
+
+    @Test
+    void gstAtOrBelow7500PerDayIs5Percent() {
+        assertEquals(5, PropertyPricing.gstRatePercent(stay(), new BigDecimal("7500"), 1));
+        assertEquals(0, new BigDecimal("375").compareTo(
+                PropertyPricing.gstAmount(stay(), new BigDecimal("7500"), 1)));
+        // Threshold is per day: Rs 14,000 over 2 days = Rs 7,000/day.
+        assertEquals(5, PropertyPricing.gstRatePercent(stay(), new BigDecimal("14000"), 2));
+        assertEquals(0, new BigDecimal("700").compareTo(
+                PropertyPricing.gstAmount(stay(), new BigDecimal("14000"), 2)));
+    }
+
+    @Test
+    void weddingLawnGstIsAlways18Percent() {
+        Property lawn = new Property();
+        lawn.setType(PropertyType.WEDDING_LAWN);
+        lawn.setStartingPrice(new BigDecimal("800"));
+        lawn.setPricePerPlate(true);
+        assertEquals(18, PropertyPricing.gstRatePercent(lawn, new BigDecimal("80000"), 1));
+        assertEquals(0, new BigDecimal("14400").compareTo(
+                PropertyPricing.gstAmount(lawn, new BigDecimal("80000"), 1)));
+    }
+
+    @Test
     void weddingLawnChargesPerPlatePerGuest() {
         Property lawn = new Property();
         lawn.setType(PropertyType.WEDDING_LAWN);

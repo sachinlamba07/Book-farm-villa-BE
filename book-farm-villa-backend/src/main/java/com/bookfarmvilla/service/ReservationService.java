@@ -86,14 +86,23 @@ public class ReservationService {
                     "These dates are not available for this property. Please choose different dates.");
         }
         validateGuests(property, guests);
-        BigDecimal totalAmount = PropertyPricing.venueAmount(
+        BigDecimal venueAmount = PropertyPricing.venueAmount(
                 property, checkInDate, checkOutDate, guests);
+        int gstRate = PropertyPricing.gstRatePercent(property, venueAmount, numberOfDays);
+        BigDecimal gstAmount = PropertyPricing.gstAmount(property, venueAmount, numberOfDays);
+        // Customer total = venue amount + GST extra. Advance is 40% of
+        // this GST-inclusive total; partner/referral/listing earnings
+        // stay on the venue amount only (amount + discount - GST).
+        BigDecimal totalAmount = venueAmount.add(gstAmount);
 
         return new ReservationQuoteResponse(
                 property.getId(),
                 property.getTitle(),
                 property.getType(),
                 startingPrice,
+                venueAmount,
+                gstRate,
+                gstAmount,
                 totalAmount,
                 calculateAdvanceAmount(totalAmount),
                 numberOfDays,
@@ -118,8 +127,10 @@ public class ReservationService {
         long numberOfDays = validateDateRange(request.checkInDate(), request.checkOutDate());
         availabilityService.assertAvailable(property.getId(), request.checkInDate(), request.checkOutDate());
         validateGuests(property, request.guests());
-        BigDecimal totalAmount = PropertyPricing.venueAmount(
+        BigDecimal venueAmount = PropertyPricing.venueAmount(
                 property, request.checkInDate(), request.checkOutDate(), request.guests());
+        BigDecimal gstAmount = PropertyPricing.gstAmount(property, venueAmount, numberOfDays);
+        BigDecimal totalAmount = venueAmount.add(gstAmount);
         BigDecimal advanceAmount = calculateAdvanceAmount(totalAmount);
         BookingRequest bookingRequest = new BookingRequest(
                 null,
@@ -142,7 +153,7 @@ public class ReservationService {
                 BigDecimal.ZERO,
                 BigDecimal.ZERO,
                 BigDecimal.ZERO,
-                BigDecimal.ZERO,
+                gstAmount,
                 "UPI",
                 transactionReference,
                 "Direct UPI reservation. Payment pending admin verification.",

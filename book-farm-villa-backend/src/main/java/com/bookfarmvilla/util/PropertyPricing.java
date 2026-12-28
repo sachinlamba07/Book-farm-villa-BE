@@ -4,6 +4,7 @@ import com.bookfarmvilla.entity.Property;
 import com.bookfarmvilla.entity.enums.PropertyType;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 
@@ -65,6 +66,29 @@ public final class PropertyPricing {
             }
         }
         return total;
+    }
+
+    /**
+     * GST is charged extra, below the venue amount (never included in
+     * it): wedding lawns / per-plate venues 18%; stay venues 5% when
+     * the venue amount is Rs 7,500 per day or less, otherwise 18%.
+     * The threshold is per day, not on the whole booking total.
+     * Coupon discount comes after Venue + GST and never reduces GST
+     * or the venue-amount earning base.
+     */
+    public static int gstRatePercent(Property property, BigDecimal venueAmount, long numberOfDays) {
+        if (isPerPlate(property)) {
+            return 18;
+        }
+        long days = Math.max(1, numberOfDays);
+        BigDecimal perDay = venueAmount.divide(BigDecimal.valueOf(days), 2, RoundingMode.HALF_UP);
+        return perDay.compareTo(new BigDecimal("7500")) <= 0 ? 5 : 18;
+    }
+
+    public static BigDecimal gstAmount(Property property, BigDecimal venueAmount, long numberOfDays) {
+        return venueAmount
+                .multiply(BigDecimal.valueOf(gstRatePercent(property, venueAmount, numberOfDays)))
+                .divide(new BigDecimal("100"), 0, RoundingMode.HALF_UP);
     }
 
     private static BigDecimal zeroIfNull(BigDecimal value) {

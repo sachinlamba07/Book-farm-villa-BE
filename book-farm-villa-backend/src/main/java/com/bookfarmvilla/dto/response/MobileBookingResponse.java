@@ -29,6 +29,8 @@ public record MobileBookingResponse(
         BigDecimal advanceAmount,
         BigDecimal balanceAmount,
         BigDecimal discountAmount,
+        BigDecimal venueAmount,
+        int gstRate,
         BigDecimal gstAmount,
         String paymentMode,
         BookingStatus status,

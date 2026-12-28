@@ -138,6 +138,8 @@ public class MobileBookingService {
                 advance,
                 balance,
                 booking.getDiscountAmount(),
+                venueAmount(booking),
+                gstRate(booking),
                 booking.getGstAmount(),
                 booking.getPaymentMode(),
                 booking.getStatus(),
@@ -178,6 +180,25 @@ public class MobileBookingService {
         Instant closesAt = checkOut.atTime(LocalTime.of(11, 0)).atZone(ist).toInstant();
         Instant now = clock.instant();
         return !now.isBefore(opensAt) && now.isBefore(closesAt);
+    }
+
+    /** Venue amount excluding GST/coupon: amount + discount - GST. */
+    private BigDecimal venueAmount(Booking booking) {
+        BigDecimal amount = booking.getAmount() != null ? booking.getAmount() : BigDecimal.ZERO;
+        BigDecimal discount = booking.getDiscountAmount() != null
+                ? booking.getDiscountAmount() : BigDecimal.ZERO;
+        BigDecimal gst = booking.getGstAmount() != null ? booking.getGstAmount() : BigDecimal.ZERO;
+        return amount.add(discount).subtract(gst);
+    }
+
+    private int gstRate(Booking booking) {
+        BigDecimal venue = venueAmount(booking);
+        BigDecimal gst = booking.getGstAmount() != null ? booking.getGstAmount() : BigDecimal.ZERO;
+        if (venue.signum() <= 0 || gst.signum() <= 0) {
+            return 0;
+        }
+        return gst.multiply(new BigDecimal("100"))
+                .divide(venue, 0, java.math.RoundingMode.HALF_UP).intValue();
     }
 
     private String blankToNull(String value) {
