@@ -7,8 +7,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 
 /**
- * Partner's own property in the mobile app. The original property name is
- * deliberately not included (team-only field); the public title is shown.
+ * Partner's own property in the mobile app, scoped to the logged-in owner.
+ * The original property name and venue contact are included so the owner's
+ * Edit form reopens filled; public/customer APIs still never expose them.
  */
 public record MobilePartnerPropertyResponse(
         String id,
@@ -21,6 +22,8 @@ public record MobilePartnerPropertyResponse(
         BigDecimal endingPrice,
         BigDecimal weekendPrice,
         Integer capacity,
+        String originalPropertyName,
+        String contactName,
         String contactPhone,
         ListingStatus status,
         Double ratingAverage,

@@ -82,6 +82,7 @@ public class MobilePartnerService {
         Property property = propertyRepository.findById(created.id())
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", created.id()));
         property.setOwnerUser(owner);
+        applyContactName(property, request.contactName());
         property.setWeekendPrice(normalizeWeekendPrice(request.weekendPrice()));
         return toPropertyResponse(propertyRepository.save(property));
     }
@@ -102,6 +103,7 @@ public class MobilePartnerService {
         propertyService.update(propertyId, toPropertyRequest(property.getTitle(), status, request));
         Property saved = propertyRepository.findById(propertyId)
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", propertyId));
+        applyContactName(saved, request.contactName());
         saved.setWeekendPrice(normalizeWeekendPrice(request.weekendPrice()));
         return toPropertyResponse(propertyRepository.save(saved));
     }
@@ -176,6 +178,16 @@ public class MobilePartnerService {
                 owner != null ? owner.getPhone() : null);
     }
 
+    /**
+     * Venue contact person name. A blank/absent value (older app builds)
+     * never wipes the saved name; only a typed name replaces it.
+     */
+    private void applyContactName(Property property, String contactName) {
+        if (contactName != null && !contactName.isBlank()) {
+            property.setContactName(contactName.trim());
+        }
+    }
+
     /** Weekend price null/zero means "same as weekday price". */
     private BigDecimal normalizeWeekendPrice(BigDecimal weekendPrice) {
         return weekendPrice == null || weekendPrice.signum() <= 0 ? null : weekendPrice;
@@ -238,6 +250,8 @@ public class MobilePartnerService {
                 property.getEndingPrice(),
                 property.getWeekendPrice(),
                 property.getCapacity(),
+                property.getOriginalPropertyName(),
+                property.getContactName(),
                 property.getContactPhone(),
                 property.getStatus(),
                 property.getRatingAverage(),

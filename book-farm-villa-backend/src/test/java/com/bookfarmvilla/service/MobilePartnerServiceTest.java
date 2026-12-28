@@ -80,6 +80,9 @@ class MobilePartnerServiceTest {
 
         assertEquals(1, response.totalElements());
         assertEquals("property-1", response.content().get(0).id());
+        // Edit form reopens filled: owner sees own original name + contact.
+        assertEquals("My Original Farm", response.content().get(0).originalPropertyName());
+        assertEquals("Contact Person", response.content().get(0).contactName());
         verify(propertyRepository).findByOwnerUserId(PARTNER_ID, pageable);
         verify(propertyRepository, never()).findByOwnerUserId(eq(OTHER_PARTNER_ID), any());
     }
@@ -134,6 +137,8 @@ class MobilePartnerServiceTest {
         property.setCity("Gurugram");
         property.setStartingPrice(new BigDecimal("10000"));
         property.setCapacity(20);
+        property.setOriginalPropertyName("My Original Farm");
+        property.setContactName("Contact Person");
         property.setContactPhone("9876543210");
         property.setStatus(ListingStatus.ACTIVE);
         return property;
@@ -182,6 +187,8 @@ class MobilePartnerServiceTest {
         assertEquals("My Original Farm", captor.getValue().originalPropertyName());
         assertEquals(ListingStatus.PENDING_APPROVAL, captor.getValue().status());
         assertEquals(owner, saved.getOwnerUser());
+        assertEquals("Contact Person", saved.getContactName());
+        assertEquals("Contact Person", response.contactName());
         assertEquals(ListingStatus.PENDING_APPROVAL, response.status());
     }
 
@@ -246,10 +253,44 @@ class MobilePartnerServiceTest {
         assertEquals(partner, old.getOwnerUser());
     }
 
+    @Test
+    void editingOwnPropertySavesContactNameAndReturnsItForReopen() {
+        Property own = property();
+        User owner = new User();
+        owner.setId(PARTNER_ID);
+        own.setOwnerUser(owner);
+        when(propertyRepository.findById("property-1")).thenReturn(Optional.of(own));
+        when(propertyRepository.save(any(Property.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var response = service.updateOwnProperty(PARTNER_ID, "property-1", request());
+
+        assertEquals("Contact Person", own.getContactName());
+        assertEquals("Contact Person", response.contactName());
+        assertEquals("My Original Farm", response.originalPropertyName());
+    }
+
+    @Test
+    void editingWithBlankContactNameKeepsSavedName() {
+        Property own = property();
+        User owner = new User();
+        owner.setId(PARTNER_ID);
+        own.setOwnerUser(owner);
+        when(propertyRepository.findById("property-1")).thenReturn(Optional.of(own));
+        when(propertyRepository.save(any(Property.class))).thenAnswer(inv -> inv.getArgument(0));
+        var blankContact = new MobilePartnerPropertyRequest(
+                "My Original Farm", "Nice place", PropertyType.FARMHOUSE, "Village road",
+                "Delhi", 28.5, 77.2, BigDecimal.valueOf(8000), null, 50, "9999999999",
+                null, List.of("Pool"), null);
+
+        service.updateOwnProperty(PARTNER_ID, "property-1", blankContact);
+
+        assertEquals("Contact Person", own.getContactName());
+    }
+
     private MobilePartnerPropertyRequest request() {
         return new MobilePartnerPropertyRequest(
                 "My Original Farm", "Nice place", PropertyType.FARMHOUSE, "Village road",
                 "Delhi", 28.5, 77.2, BigDecimal.valueOf(8000), BigDecimal.valueOf(10000), 50, "9999999999",
-                List.of("Pool"), List.of("https://res.cloudinary.com/demo/image/upload/photo.jpg"));
+                "Contact Person", List.of("Pool"), List.of("https://res.cloudinary.com/demo/image/upload/photo.jpg"));
     }
 }

@@ -48,6 +48,9 @@ public record MobilePartnerPropertyRequest(
         @NotBlank(message = "Venue contact mobile is required")
         String contactPhone,
 
+        @Size(max = 255, message = "Venue contact name must be at most 255 characters")
+        String contactName,
+
         List<@NotBlank(message = "Amenity names must not be blank")
                 @Size(max = 100, message = "Amenity names must be at most 100 characters") String> amenities,
 
