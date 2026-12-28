@@ -36,6 +36,13 @@ public record MobileBookingResponse(
         Instant partnerAcceptedAt,
         Instant partnerCheckinAt,
         Instant partnerCheckoutAt,
+        // Venue contact is revealed only to the booking's own customer,
+        // only for a CONFIRMED booking, and only from 24 hours before
+        // check-in (2:00 PM IST on the check-in date) until check-out.
+        // Outside that window both fields are null, so the number can
+        // never leak early through the booking API.
+        String venueContactName,
+        String venueContactPhone,
         Instant createdAt,
         Instant modifiedAt
 ) {

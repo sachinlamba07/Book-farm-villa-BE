@@ -6,6 +6,8 @@ import com.bookfarmvilla.dto.response.MobileBookingResponse;
 import com.bookfarmvilla.dto.response.PageResponse;
 import com.bookfarmvilla.dto.response.ReservationResponse;
 import com.bookfarmvilla.entity.Booking;
+import com.bookfarmvilla.entity.Property;
+import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.exception.UnauthorizedException;
@@ -18,6 +20,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
 
 /**
  * Customer-scoped bookings for the mobile app.
@@ -41,17 +48,20 @@ public class MobileBookingService {
     private final ReservationService reservationService;
     private final PushNotificationService pushNotificationService;
     private final PropertyAvailabilityService availabilityService;
+    private final Clock clock;
 
     public MobileBookingService(BookingRepository bookingRepository,
                                 UserRepository userRepository,
                                 ReservationService reservationService,
                                 PushNotificationService pushNotificationService,
-                                PropertyAvailabilityService availabilityService) {
+                                PropertyAvailabilityService availabilityService,
+                                Clock clock) {
         this.bookingRepository = bookingRepository;
         this.userRepository = userRepository;
         this.reservationService = reservationService;
         this.pushNotificationService = pushNotificationService;
         this.availabilityService = availabilityService;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -112,6 +122,7 @@ public class MobileBookingService {
         if (balance.signum() < 0) {
             balance = BigDecimal.ZERO;
         }
+        boolean showVenueContact = venueContactVisible(booking);
         return new MobileBookingResponse(
                 booking.getId(),
                 booking.getBookingNumber(),
@@ -134,8 +145,43 @@ public class MobileBookingService {
                 booking.getPartnerAcceptedAt(),
                 booking.getPartnerCheckinAt(),
                 booking.getPartnerCheckoutAt(),
+                showVenueContact ? blankToNull(booking.getProperty().getContactName()) : null,
+                showVenueContact ? blankToNull(booking.getProperty().getContactPhone()) : null,
                 booking.getCreatedAt(),
                 booking.getModifiedAt());
+    }
+
+    /**
+     * Venue contact reveal rule: only the booking's own customer (this
+     * service is already customer-scoped), only a CONFIRMED booking, and
+     * only from 24 hours before check-in (2:00 PM IST on the check-in
+     * date, same-day bookings included) until check-out (11:00 AM IST
+     * on the check-out date). Pending/cancelled/completed bookings and
+     * earlier views get null, so the number cannot leak early and
+     * bypass the platform.
+     */
+    private boolean venueContactVisible(Booking booking) {
+        Property property = booking.getProperty();
+        if (property == null || booking.getStatus() != BookingStatus.CONFIRMED) {
+            return false;
+        }
+        LocalDate checkIn = booking.getCheckInDate() != null
+                ? booking.getCheckInDate() : booking.getBookingDate();
+        if (checkIn == null) {
+            return false;
+        }
+        ZoneId ist = ZoneId.of("Asia/Kolkata");
+        Instant opensAt = checkIn.atTime(LocalTime.of(14, 0)).atZone(ist).toInstant()
+                .minusSeconds(24 * 60 * 60);
+        LocalDate checkOut = booking.getCheckOutDate() != null
+                ? booking.getCheckOutDate() : checkIn.plusDays(1);
+        Instant closesAt = checkOut.atTime(LocalTime.of(11, 0)).atZone(ist).toInstant();
+        Instant now = clock.instant();
+        return !now.isBefore(opensAt) && now.isBefore(closesAt);
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     /** Ordering is fixed in the repository query; client sort is ignored. */

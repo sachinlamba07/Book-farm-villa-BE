@@ -26,11 +26,14 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -59,6 +62,9 @@ class MobileBookingServiceTest {
 
     @Mock
     private PropertyAvailabilityService availabilityService;
+
+    @Mock
+    private Clock clock;
 
     @InjectMocks
     private MobileBookingService service;
@@ -149,6 +155,68 @@ class MobileBookingServiceTest {
 
         verify(reservationService, never()).submit(any());
         verify(bookingRepository, never()).save(any());
+    }
+
+    @Test
+    void confirmedBookingWithin24HoursShowsVenueContact() {
+        Booking booking = venueContactBooking(BookingStatus.CONFIRMED);
+        // 28 Dec 6:30 PM IST - check-in day, inside the 24-hour window.
+        when(clock.instant()).thenReturn(Instant.parse("2026-12-28T13:00:00Z"));
+        when(bookingRepository.findByIdAndCustomerUserId("booking-1", USER_ID))
+                .thenReturn(Optional.of(booking));
+
+        MobileBookingResponse response = service.getOwnBooking(USER_ID, "booking-1");
+
+        assertEquals("Venue Person", response.venueContactName());
+        assertEquals("9000000001", response.venueContactPhone());
+    }
+
+    @Test
+    void confirmedBookingBefore24HoursHidesVenueContact() {
+        Booking booking = venueContactBooking(BookingStatus.CONFIRMED);
+        // 26 Dec - more than 24 hours before 28 Dec 2:00 PM IST check-in.
+        when(clock.instant()).thenReturn(Instant.parse("2026-12-26T13:00:00Z"));
+        when(bookingRepository.findByIdAndCustomerUserId("booking-1", USER_ID))
+                .thenReturn(Optional.of(booking));
+
+        MobileBookingResponse response = service.getOwnBooking(USER_ID, "booking-1");
+
+        assertNull(response.venueContactName());
+        assertNull(response.venueContactPhone());
+    }
+
+    @Test
+    void pendingBookingWithin24HoursHidesVenueContact() {
+        Booking booking = venueContactBooking(BookingStatus.PENDING);
+        when(bookingRepository.findByIdAndCustomerUserId("booking-1", USER_ID))
+                .thenReturn(Optional.of(booking));
+
+        MobileBookingResponse response = service.getOwnBooking(USER_ID, "booking-1");
+
+        assertNull(response.venueContactName());
+        assertNull(response.venueContactPhone());
+    }
+
+    @Test
+    void completedBookingHidesVenueContact() {
+        Booking booking = venueContactBooking(BookingStatus.COMPLETED);
+        when(bookingRepository.findByIdAndCustomerUserId("booking-1", USER_ID))
+                .thenReturn(Optional.of(booking));
+
+        MobileBookingResponse response = service.getOwnBooking(USER_ID, "booking-1");
+
+        assertNull(response.venueContactName());
+        assertNull(response.venueContactPhone());
+    }
+
+    private Booking venueContactBooking(BookingStatus status) {
+        Booking booking = booking("booking-1");
+        booking.setStatus(status);
+        booking.setCheckInDate(LocalDate.of(2026, 12, 28));
+        booking.setCheckOutDate(LocalDate.of(2026, 12, 29));
+        booking.getProperty().setContactName("Venue Person");
+        booking.getProperty().setContactPhone("9000000001");
+        return booking;
     }
 
     private User user(String id) {
