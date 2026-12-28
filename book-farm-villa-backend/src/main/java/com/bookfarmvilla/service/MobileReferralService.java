@@ -32,6 +32,7 @@ import com.bookfarmvilla.repository.ReferralEarningRepository;
 import com.bookfarmvilla.repository.ReferralJoinRepository;
 import com.bookfarmvilla.repository.ReferralProfileRepository;
 import com.bookfarmvilla.repository.UserRepository;
+import com.bookfarmvilla.util.EarningUnlock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -43,9 +44,6 @@ import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -66,13 +64,11 @@ import java.util.Optional;
  * referrer (admin-attached only) earns 1% of the venue amount on EVERY
  * booking of that property.
  *
- * Earnings are pending until booking completion/checkout: availableAt is
- * modelled from check-out date at end time (default 11:00 AM IST) + 12
- * hours, like Slice 3's locked part, because Booking has no checkout
- * timestamp or partner check-out action yet (statuses are PENDING /
- * CONFIRMED / CANCELLED / COMPLETED, and COMPLETED is only set by an
- * admin edit). A booking marked COMPLETED releases earnings immediately;
- * cancelled bookings count towards no balance.
+ * Earnings are pending until the partner taps Check-out (opens
+ * immediately) or 24 hours after the Check-in tap (Nitin rule, 28
+ * Dec), like Slice 3's locked part - see EarningUnlock. A booking
+ * marked COMPLETED releases earnings immediately; cancelled bookings
+ * count towards no balance.
  *
  * Available referral/creator/listing earnings join the same payout
  * balance as partner earnings (see PartnerMoneyService.balance), so the
@@ -82,9 +78,7 @@ import java.util.Optional;
 @Service
 public class MobileReferralService {
 
-    static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     static final BigDecimal LISTING_PERCENT = new BigDecimal("1");
-    private static final LocalTime DEFAULT_CHECK_OUT_TIME = LocalTime.of(11, 0);
     private static final List<BookingStatus> EARNED_STATUSES =
             List.of(BookingStatus.CONFIRMED, BookingStatus.COMPLETED);
     // No 0/O/1/I so codes are easy to read out and type.
@@ -599,18 +593,13 @@ public class MobileReferralService {
     }
 
     /**
-     * Checkout/completion + 12 hours, modelled from checkOutDate at
-     * endTime (default 11:00 AM IST) because Booking has no checkout
-     * timestamp yet. Same modelling as Slice 3's locked part.
+     * Modelled unlock for a new earning row - same rule as the partner
+     * locked part (EarningUnlock): later of scheduled check-in + 24
+     * hours and scheduled check-out. A Check-out tap opens it
+     * immediately, a Check-in tap at check-in + 24 hours.
      */
     static Instant availableAt(Booking booking) {
-        LocalDate checkOutDate = booking.getCheckOutDate() != null
-                ? booking.getCheckOutDate()
-                : (booking.getCheckInDate() != null ? booking.getCheckInDate() : booking.getBookingDate());
-        LocalTime checkOutTime = booking.getEndTime() != null
-                ? booking.getEndTime()
-                : DEFAULT_CHECK_OUT_TIME;
-        return checkOutDate.atTime(checkOutTime).atZone(IST).plusHours(12).toInstant();
+        return EarningUnlock.modelled(booking);
     }
 
     static BigDecimal percentOf(BigDecimal base, BigDecimal percent) {

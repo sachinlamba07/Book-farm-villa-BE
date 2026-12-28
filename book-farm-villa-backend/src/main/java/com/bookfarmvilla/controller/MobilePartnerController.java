@@ -87,6 +87,27 @@ public class MobilePartnerController {
         return ResponseEntity.ok(mobilePartnerService.listOwnProperties(authentication.getName(), pageable));
     }
 
+    /** Partner Accept Booking (seen it). No Reject option. */
+    @PostMapping("/bookings/{id}/accept")
+    public ResponseEntity<MobilePartnerBookingResponse> acceptOwnBooking(
+            Authentication authentication, @PathVariable String id) {
+        return ResponseEntity.ok(mobilePartnerService.acceptOwnBooking(authentication.getName(), id));
+    }
+
+    /** Partner Check-in on the booking day, own property only. */
+    @PostMapping("/bookings/{id}/check-in")
+    public ResponseEntity<MobilePartnerBookingResponse> checkInOwnBooking(
+            Authentication authentication, @PathVariable String id) {
+        return ResponseEntity.ok(mobilePartnerService.checkInOwnBooking(authentication.getName(), id));
+    }
+
+    /** Partner Check-out: completes the booking, locked money opens +12h. */
+    @PostMapping("/bookings/{id}/check-out")
+    public ResponseEntity<MobilePartnerBookingResponse> checkOutOwnBooking(
+            Authentication authentication, @PathVariable String id) {
+        return ResponseEntity.ok(mobilePartnerService.checkOutOwnBooking(authentication.getName(), id));
+    }
+
     @GetMapping("/bookings")
     public ResponseEntity<PageResponse<MobilePartnerBookingResponse>> listOwnBookings(
             Authentication authentication,

@@ -251,7 +251,9 @@ class ListingPartnerServiceTest {
     void submittedPropertyWaitsForApprovalWithOwnerCreatedAndSubmitterAsListingReferrer() {
         User submitter = listingPartner(false);
         when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(submitter));
-        when(userRepository.findByPhone("9811111111")).thenReturn(Optional.empty());
+        when(userRepository.findFirstByPhoneInOrderByCreatedAtAsc(
+                List.of("9811111111", "+919811111111", "919811111111")))
+                .thenReturn(Optional.empty());
         when(passwordEncoder.encode(anyString())).thenReturn("hash");
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
             User owner = invocation.getArgument(0);
@@ -274,6 +276,10 @@ class ListingPartnerServiceTest {
         assertEquals(LISTING_PARTNER_ID, property.getListingReferrerUser().getId());
         assertEquals("9812345678", property.getListingReferrerPhone());
         assertEquals("9811111111", property.getOwnerUser().getPhone());
+        // Form me dala owner number property par bhi save hota hai,
+        // taaki login/Your Listed par number gayab na ho.
+        assertEquals("9811111111", property.getOwnerMobile());
+        assertEquals("9811111111", response.ownerMobile());
         assertEquals(Role.GUEST, property.getOwnerUser().getRole());
         assertEquals(Boolean.TRUE, property.getPricePerPlate());
         assertEquals("Sector 135", response.area());
@@ -291,7 +297,9 @@ class ListingPartnerServiceTest {
         existingOwner.setPhone("9811111111");
         existingOwner.setRole(Role.GUEST);
         when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(submitter));
-        when(userRepository.findByPhone("9811111111")).thenReturn(Optional.of(existingOwner));
+        when(userRepository.findFirstByPhoneInOrderByCreatedAtAsc(
+                List.of("9811111111", "+919811111111", "919811111111")))
+                .thenReturn(Optional.of(existingOwner));
         when(mobilePartnerService.nextCodeTitle(PropertyType.WEDDING_LAWN)).thenReturn("Wedding Lawn 3206");
         when(propertyService.create(any(PropertyRequest.class))).thenReturn(createdPropertyResponse());
         Property property = submittedPropertyEntity();

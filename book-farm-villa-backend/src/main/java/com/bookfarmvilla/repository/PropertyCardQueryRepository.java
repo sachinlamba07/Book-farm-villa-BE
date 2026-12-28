@@ -15,7 +15,8 @@ public interface PropertyCardQueryRepository extends Repository<com.bookfarmvill
     @Query(value = """
             select new com.bookfarmvilla.dto.response.PropertyCardBaseRow(
                 p.id, p.slug, p.title, p.type, p.latitude, p.longitude, p.city, p.address,
-                p.capacity, p.startingPrice, p.endingPrice, p.ratingAverage, p.ratingCount)
+                p.capacity, p.startingPrice, p.endingPrice, p.ratingAverage, p.ratingCount,
+                p.weekendPrice, p.minGuests, p.extraGuestPrice, p.pricePerPlate, p.bedrooms)
             from Property p
             where p.status = com.bookfarmvilla.entity.enums.ListingStatus.ACTIVE
               and p.type in :types

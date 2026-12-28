@@ -11,13 +11,20 @@ import com.bookfarmvilla.dto.response.PageResponse;
 import com.bookfarmvilla.entity.Booking;
 import com.bookfarmvilla.entity.Property;
 import com.bookfarmvilla.entity.User;
+import com.bookfarmvilla.entity.PartnerEarning;
+import com.bookfarmvilla.entity.ReferralEarning;
+import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
 import com.bookfarmvilla.entity.enums.Role;
+import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.BookingRepository;
+import com.bookfarmvilla.repository.PartnerEarningRepository;
+import com.bookfarmvilla.repository.ReferralEarningRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
 import com.bookfarmvilla.repository.UserRepository;
+import com.bookfarmvilla.util.PropertyCode;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -27,10 +34,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Partner Mode reads for the mobile app, scoped to the logged-in partner.
@@ -51,17 +62,26 @@ public class MobilePartnerService {
     private final UserRepository userRepository;
     private final PropertyService propertyService;
     private final PasswordEncoder passwordEncoder;
+    private final PartnerEarningRepository partnerEarningRepository;
+    private final ReferralEarningRepository referralEarningRepository;
+    private final Clock clock;
 
     public MobilePartnerService(PropertyRepository propertyRepository,
                                 BookingRepository bookingRepository,
                                 UserRepository userRepository,
                                 PropertyService propertyService,
-                                PasswordEncoder passwordEncoder) {
+                                PasswordEncoder passwordEncoder,
+                                PartnerEarningRepository partnerEarningRepository,
+                                ReferralEarningRepository referralEarningRepository,
+                                Clock clock) {
         this.propertyRepository = propertyRepository;
         this.bookingRepository = bookingRepository;
         this.userRepository = userRepository;
         this.propertyService = propertyService;
         this.passwordEncoder = passwordEncoder;
+        this.partnerEarningRepository = partnerEarningRepository;
+        this.referralEarningRepository = referralEarningRepository;
+        this.clock = clock;
     }
 
     /**
@@ -74,6 +94,9 @@ public class MobilePartnerService {
      * Owner is the logged-in partner (owner_user_id).
      */
     @Transactional
+    @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards",
+            "propertyDetails", "propertyDetailSummaries", "propertyV2Details", "propertyCities" },
+            allEntries = true)
     public MobilePartnerPropertyResponse createOwnProperty(String userId, MobilePartnerPropertyRequest request) {
         User owner = userRepository.findById(userId)
                 .orElseThrow(() -> ResourceNotFoundException.of("User", userId));
@@ -82,7 +105,10 @@ public class MobilePartnerService {
         Property property = propertyRepository.findById(created.id())
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", created.id()));
         property.setOwnerUser(owner);
+        property.setOwnerMobile(normalizedPhoneOrNull(owner.getPhone()));
+        applyContactName(property, request.contactName());
         property.setWeekendPrice(normalizeWeekendPrice(request.weekendPrice()));
+        applyPriceFields(property, request);
         return toPropertyResponse(propertyRepository.save(property));
     }
 
@@ -92,6 +118,9 @@ public class MobilePartnerService {
      * Approval. Another partner's property is treated as not found.
      */
     @Transactional
+    @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards",
+            "propertyDetails", "propertyDetailSummaries", "propertyV2Details", "propertyCities" },
+            allEntries = true)
     public MobilePartnerPropertyResponse updateOwnProperty(String userId, String propertyId,
                                                            MobilePartnerPropertyRequest request) {
         Property property = propertyRepository.findById(propertyId)
@@ -102,7 +131,9 @@ public class MobilePartnerService {
         propertyService.update(propertyId, toPropertyRequest(property.getTitle(), status, request));
         Property saved = propertyRepository.findById(propertyId)
                 .orElseThrow(() -> ResourceNotFoundException.of("Property", propertyId));
+        applyContactName(saved, request.contactName());
         saved.setWeekendPrice(normalizeWeekendPrice(request.weekendPrice()));
+        applyPriceFields(saved, request);
         return toPropertyResponse(propertyRepository.save(saved));
     }
 
@@ -152,6 +183,7 @@ public class MobilePartnerService {
             return userRepository.save(user);
         });
         property.setOwnerUser(owner);
+        property.setOwnerMobile(phone);
         return toAdminOwnerResponse(propertyRepository.save(property));
     }
 
@@ -173,10 +205,86 @@ public class MobilePartnerService {
                 property.getWeekendPrice(),
                 owner != null ? owner.getId() : null,
                 owner != null ? owner.getName() : null,
-                owner != null ? owner.getPhone() : null);
+                property.getOwnerMobile() != null && !property.getOwnerMobile().isBlank()
+                        ? property.getOwnerMobile()
+                        : owner != null ? owner.getPhone() : null);
+    }
+
+    /**
+     * Listing Partner app se listing karte waqt owner ka jo number dala
+     * gaya tha, owner usi number se login kare to property uske Partner
+     * Mode me aani hi chahiye. Agar owner_user_id link miss tha, ya woh
+     * usi number ke duplicate placeholder account par tha, to login
+     * wale account par property yahin jud jati hai. Sirf exact wahi
+     * 10-digit number match hota hai - dusre ki property kabhi nahi
+     * aayegi, aur jiska owner number alag hai woh property chhui bhi
+     * nahi jati.
+     */
+    private void claimPropertiesByOwnerMobile(String userId) {
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null) {
+            return;
+        }
+        String phone = normalizedPhoneOrNull(user.getPhone());
+        if (phone == null) {
+            return;
+        }
+        List<Property> submitted = propertyRepository.findByOwnerMobile(phone);
+        if (submitted == null) {
+            return;
+        }
+        for (Property property : submitted) {
+            User linked = property.getOwnerUser();
+            if (linked == null || !userId.equals(linked.getId())) {
+                property.setOwnerUser(user);
+                propertyRepository.save(property);
+            }
+        }
+    }
+
+    /** 10-digit mobile, ya number sahi format me na ho to null. */
+    private String normalizedPhoneOrNull(String phone) {
+        try {
+            return MobileAuthService.normalizePhone(phone);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Venue contact person name. A blank/absent value (older app builds)
+     * never wipes the saved name; only a typed name replaces it.
+     */
+    private void applyContactName(Property property, String contactName) {
+        if (contactName != null && !contactName.isBlank()) {
+            property.setContactName(contactName.trim());
+        }
     }
 
     /** Weekend price null/zero means "same as weekday price". */
+    /**
+     * Minimum guests / extra-guest price / per-plate / bedrooms from the
+     * Partner form. A field the client did not send (old app build) keeps
+     * its saved value, so an edit can never wipe the price rule.
+     */
+    private void applyPriceFields(Property property, MobilePartnerPropertyRequest request) {
+        if (request.minGuests() != null) {
+            property.setMinGuests(request.minGuests());
+        }
+        if (request.extraGuestPrice() != null) {
+            property.setExtraGuestPrice(request.extraGuestPrice());
+        }
+        if (request.bedrooms() != null) {
+            property.setBedrooms(request.bedrooms());
+        }
+        if (request.pricePerPlate() != null) {
+            property.setPricePerPlate(request.pricePerPlate());
+        } else if (property.getPricePerPlate() == null) {
+            property.setPricePerPlate(request.type().canonical()
+                    == com.bookfarmvilla.entity.enums.PropertyType.WEDDING_LAWN);
+        }
+    }
+
     private BigDecimal normalizeWeekendPrice(BigDecimal weekendPrice) {
         return weekendPrice == null || weekendPrice.signum() <= 0 ? null : weekendPrice;
     }
@@ -193,35 +301,178 @@ public class MobilePartnerService {
                 request.amenities(), request.imageUrls());
     }
 
-    /** Next public code for the type: highest existing number + 1. */
+    /**
+     * Next public code for the type: highest existing number + 1.
+     * Titles like "Farmhouse 1343 (2BHK)" and slugs like
+     * "farmhouse-1343-2bhk-faridabad" both count, in every status, so
+     * an already-registered code is never handed out again. The series
+     * lock is held until the caller's transaction commits, so two
+     * properties submitted at the same moment get different codes.
+     * Callers must already be inside a transaction (partner create and
+     * listing-partner submit both are).
+     */
     public String nextCodeTitle(PropertyType type) {
-        String prefix = switch (type) {
-            case FARMHOUSE -> "Farmhouse ";
-            case VILLA -> "Villa ";
-            case HOLIDAY_HOME -> "HH ";
-            case WEDDING_LAWN -> "Wedding Lawn ";
-            case AIRBNB -> "HH ";
-        };
-        Pattern digits = Pattern.compile("(\\d+)\\s*$");
-        int max = 0;
-        for (String title : propertyRepository.findTitlesByType(type)) {
-            if (title == null) continue;
-            Matcher matcher = digits.matcher(title.trim());
-            if (matcher.find()) {
-                max = Math.max(max, Integer.parseInt(matcher.group(1)));
-            }
+        PropertyType series = type.canonical();
+        propertyRepository.lockPropertyCodeSeries(PropertyCode.lockKey(series));
+        List<String> titles = new ArrayList<>(propertyRepository.findTitlesByType(series));
+        List<String> slugs = new ArrayList<>(propertyRepository.findSlugsByType(series));
+        if (series == PropertyType.HOLIDAY_HOME) {
+            // Legacy rows may still carry the deprecated AIRBNB type.
+            titles.addAll(propertyRepository.findTitlesByType(PropertyType.AIRBNB));
+            slugs.addAll(propertyRepository.findSlugsByType(PropertyType.AIRBNB));
         }
-        return prefix + (max + 1);
+        return PropertyCode.nextTitle(series, titles, slugs);
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Partner taps Accept Booking: booking is already CONFIRMED, Accept only
+     * records the partner has seen it (no Reject option). Idempotent - a
+     * second tap keeps the first accepted time.
+     */
+    @Transactional
+    public MobilePartnerBookingResponse acceptOwnBooking(String userId, String bookingId) {
+        Booking booking = ownBooking(userId, bookingId);
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            throw new BadRequestException("This booking is cancelled.");
+        }
+        if (booking.getStatus() != BookingStatus.CONFIRMED
+                && booking.getStatus() != BookingStatus.COMPLETED) {
+            throw new BadRequestException("This booking is not confirmed yet.");
+        }
+        if (booking.getPartnerAcceptedAt() == null) {
+            booking.setPartnerAcceptedAt(clock.instant());
+            bookingRepository.save(booking);
+        }
+        return toBookingResponse(booking);
+    }
+
+    /**
+     * Partner taps Check-in when the guest reaches, on the booking day
+     * (check-in date through check-out date, IST). Only the partner can do
+     * this, only on their own property's confirmed booking. Idempotent.
+     */
+    @Transactional
+    public MobilePartnerBookingResponse checkInOwnBooking(String userId, String bookingId) {
+        Booking booking = ownBooking(userId, bookingId);
+        if (booking.getPartnerCheckinAt() != null) {
+            return toBookingResponse(booking);
+        }
+        if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            throw new BadRequestException("Check-in is available only on a confirmed booking.");
+        }
+        LocalDate start = booking.getCheckInDate() != null
+                ? booking.getCheckInDate() : booking.getBookingDate();
+        LocalDate end = booking.getCheckOutDate() != null ? booking.getCheckOutDate() : start;
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of("Asia/Kolkata")));
+        if (today.isBefore(start)) {
+            throw new BadRequestException("Check-in will open on the booking date.");
+        }
+        if (today.isAfter(end)) {
+            throw new BadRequestException("This booking date has passed. Please contact Support.");
+        }
+        Instant now = clock.instant();
+        booking.setPartnerCheckinAt(now);
+        Booking saved = bookingRepository.save(booking);
+        // Nitin rule (28 Dec): if the partner never taps Check-out, the
+        // booking completes 24 hours after the Check-in tap and every
+        // earning on it (partner locked 10%, Refer & Earn, creator,
+        // Listing Partner 1%) opens then. Setting the unlock times now
+        // means the money opens at +24h even before the auto-complete
+        // job flips the status; an earlier modelled time is kept, so
+        // money is never delayed versus the old rule.
+        unlockEarningsAt(saved, now.plus(24, ChronoUnit.HOURS));
+        return toBookingResponse(saved);
+    }
+
+    /**
+     * Partner taps Check-out: booking becomes COMPLETED and every earning
+     * on it opens immediately - partner locked 10%, Refer &amp; Earn,
+     * creator and Listing Partner 1% (Nitin rule, 28 Dec). An earlier
+     * modelled unlock time is kept, so a late tap never delays money
+     * that was already due. Idempotent.
+     */
+    @Transactional
+    public MobilePartnerBookingResponse checkOutOwnBooking(String userId, String bookingId) {
+        Booking booking = ownBooking(userId, bookingId);
+        if (booking.getPartnerCheckoutAt() != null) {
+            return toBookingResponse(booking);
+        }
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            throw new BadRequestException("This booking is cancelled.");
+        }
+        if (booking.getPartnerCheckinAt() == null) {
+            throw new BadRequestException("Please tap Check-in first.");
+        }
+        Instant now = clock.instant();
+        booking.setPartnerCheckoutAt(now);
+        booking.setStatus(BookingStatus.COMPLETED);
+        bookingRepository.save(booking);
+        unlockEarningsAt(booking, now);
+        return toBookingResponse(booking);
+    }
+
+    /**
+     * Opens every earning on this booking at {@code opensAt} at the
+     * latest: partner locked 10% and all ReferralEarning rows (referral,
+     * creator coupon, listing). Only ever moves an unlock time earlier,
+     * never later.
+     */
+    private void unlockEarningsAt(Booking booking, Instant opensAt) {
+        partnerEarningRepository.findByBookingId(booking.getId()).ifPresent(earning -> {
+            if (opensAt.isBefore(earning.getLockedOpensAt())) {
+                earning.setLockedOpensAt(opensAt);
+                partnerEarningRepository.save(earning);
+            }
+        });
+        for (ReferralEarning earning : referralEarningRepository.findByBookingId(booking.getId())) {
+            if (!earning.isCancelled() && opensAt.isBefore(earning.getAvailableAt())) {
+                earning.setAvailableAt(opensAt);
+                referralEarningRepository.save(earning);
+            }
+        }
+    }
+
+    /**
+     * Auto-complete (Nitin rule, 28 Dec): a confirmed booking whose
+     * partner tapped Check-in 24+ hours ago and never tapped Check-out
+     * becomes COMPLETED, and its earnings open (they were already
+     * scheduled for check-in + 24h at check-in time). partnerCheckoutAt
+     * stays null - the partner did not tap it. Called hourly by
+     * BookingAutoCompleteScheduler and lazily when the partner lists
+     * bookings, so it also happens if a scheduled run was missed.
+     * Returns how many bookings were completed.
+     */
+    @Transactional
+    public int completeBookingsCheckedInOver24Hours() {
+        Instant cutoff = clock.instant().minus(24, ChronoUnit.HOURS);
+        List<Booking> due = bookingRepository
+                .findByStatusAndPartnerCheckinAtLessThanEqualAndPartnerCheckoutAtIsNull(
+                        BookingStatus.CONFIRMED, cutoff);
+        for (Booking booking : due) {
+            booking.setStatus(BookingStatus.COMPLETED);
+            bookingRepository.save(booking);
+            unlockEarningsAt(booking, booking.getPartnerCheckinAt().plus(24, ChronoUnit.HOURS));
+        }
+        return due.size();
+    }
+
+    /** Own booking by id or booking number; another partner's reads as not found. */
+    private Booking ownBooking(String userId, String bookingId) {
+        return bookingRepository.findOwnByIdOrNumber(bookingId, userId)
+                .orElseThrow(() -> ResourceNotFoundException.of("Booking", bookingId));
+    }
+
+    @Transactional
     public PageResponse<MobilePartnerPropertyResponse> listOwnProperties(String userId, Pageable pageable) {
+        claimPropertiesByOwnerMobile(userId);
         Page<Property> page = propertyRepository.findByOwnerUserId(userId, unsorted(pageable));
         return PageResponse.from(page.map(this::toPropertyResponse));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public PageResponse<MobilePartnerBookingResponse> listOwnBookings(String userId, Pageable pageable) {
+        claimPropertiesByOwnerMobile(userId);
+        completeBookingsCheckedInOver24Hours();
         Page<Booking> page = bookingRepository.findByPropertyOwnerUserId(userId, unsorted(pageable));
         return PageResponse.from(page.map(this::toBookingResponse));
     }
@@ -238,12 +489,19 @@ public class MobilePartnerService {
                 property.getEndingPrice(),
                 property.getWeekendPrice(),
                 property.getCapacity(),
+                property.getOriginalPropertyName(),
+                property.getContactName(),
                 property.getContactPhone(),
                 property.getStatus(),
                 property.getRatingAverage(),
                 property.getRatingCount(),
                 property.getCreatedAt(),
-                property.getModifiedAt());
+                property.getModifiedAt(),
+                property.getMinGuests(),
+                property.getExtraGuestPrice(),
+                property.getPricePerPlate(),
+                property.getBedrooms(),
+                property.getStatus() == ListingStatus.REJECTED ? property.getRejectionReason() : null);
     }
 
     private MobilePartnerBookingResponse toBookingResponse(Booking booking) {
@@ -271,6 +529,9 @@ public class MobilePartnerService {
                 balance,
                 booking.getStatus(),
                 booking.getPaymentStatus(),
+                booking.getPartnerAcceptedAt(),
+                booking.getPartnerCheckinAt(),
+                booking.getPartnerCheckoutAt(),
                 booking.getCreatedAt(),
                 booking.getModifiedAt());
     }

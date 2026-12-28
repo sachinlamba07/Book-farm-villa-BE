@@ -19,6 +19,10 @@ public interface ReferralEarningRepository extends JpaRepository<ReferralEarning
             + "where earning.earnerUser.id = :earnerUserId order by earning.createdAt desc")
     List<ReferralEarning> findByEarnerUserId(@Param("earnerUserId") String earnerUserId);
 
+    /** All earnings tied to one booking (checkout unlock adjustment). */
+    @Query("select earning from ReferralEarning earning where earning.booking.id = :bookingId")
+    List<ReferralEarning> findByBookingId(@Param("bookingId") String bookingId);
+
     /**
      * Referral earnings already created for one referred friend, used for
      * the first-booking-only rule (cancelled bookings are filtered out in

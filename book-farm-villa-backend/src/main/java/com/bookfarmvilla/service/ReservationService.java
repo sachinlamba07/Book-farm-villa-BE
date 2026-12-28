@@ -14,6 +14,7 @@ import com.bookfarmvilla.exception.DuplicateResourceException;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.BookingRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
+import com.bookfarmvilla.util.PropertyPricing;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +60,16 @@ public class ReservationService {
             LocalDate checkInDate,
             LocalDate checkOutDate
     ) {
+        return quote(propertyId, checkInDate, checkOutDate, null);
+    }
+
+    @Transactional(readOnly = true)
+    public ReservationQuoteResponse quote(
+            String propertyId,
+            LocalDate checkInDate,
+            LocalDate checkOutDate,
+            Integer guests
+    ) {
         Property property = getActiveProperty(propertyId);
         BigDecimal startingPrice = property.getStartingPrice();
         if (startingPrice == null || startingPrice.compareTo(BigDecimal.ZERO) <= 0) {
@@ -74,7 +85,9 @@ public class ReservationService {
             throw new DuplicateResourceException(
                     "These dates are not available for this property. Please choose different dates.");
         }
-        BigDecimal totalAmount = startingPrice.multiply(BigDecimal.valueOf(numberOfDays));
+        validateGuests(property, guests);
+        BigDecimal totalAmount = PropertyPricing.venueAmount(
+                property, checkInDate, checkOutDate, guests);
 
         return new ReservationQuoteResponse(
                 property.getId(),
@@ -104,7 +117,9 @@ public class ReservationService {
 
         long numberOfDays = validateDateRange(request.checkInDate(), request.checkOutDate());
         availabilityService.assertAvailable(property.getId(), request.checkInDate(), request.checkOutDate());
-        BigDecimal totalAmount = startingPrice.multiply(BigDecimal.valueOf(numberOfDays));
+        validateGuests(property, request.guests());
+        BigDecimal totalAmount = PropertyPricing.venueAmount(
+                property, request.checkInDate(), request.checkOutDate(), request.guests());
         BigDecimal advanceAmount = calculateAdvanceAmount(totalAmount);
         BookingRequest bookingRequest = new BookingRequest(
                 null,
@@ -144,6 +159,20 @@ public class ReservationService {
                 booking.paymentStatus(),
                 "UTR submitted. Admin will verify the bank credit and confirm the payment."
         );
+    }
+
+    private void validateGuests(Property property, Integer guests) {
+        if (guests == null) {
+            return;
+        }
+        if (guests < 1) {
+            throw new BadRequestException("Guests must be at least 1.");
+        }
+        if (property.getCapacity() != null && property.getCapacity() > 0
+                && guests > property.getCapacity()) {
+            throw new BadRequestException(
+                    "This property can take at most " + property.getCapacity() + " guests.");
+        }
     }
 
     private Property getActiveProperty(String propertyId) {

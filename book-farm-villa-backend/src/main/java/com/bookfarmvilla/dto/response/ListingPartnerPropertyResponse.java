@@ -38,6 +38,7 @@ public record ListingPartnerPropertyResponse(
         String ownerMobile,
         String contactName,
         String contactMobile,
-        Instant createdAt
+        Instant createdAt,
+        String rejectionReason
 ) {
 }

@@ -17,6 +17,7 @@ import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.AmenityRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
 import com.bookfarmvilla.repository.PropertySpecifications;
+import com.bookfarmvilla.util.PropertyCode;
 import com.bookfarmvilla.util.PropertySlug;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
@@ -27,6 +28,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HashMap;
 import java.util.List;
@@ -123,7 +125,9 @@ public class PropertyService {
                 row.address(), row.city(), row.latitude(), row.longitude(),
                 row.startingPrice(), row.endingPrice(), row.capacity(), null,
                 row.status(), Set.of(), primaryImages == null ? List.of() : primaryImages, averageRating,
-                row.createdAt(), row.modifiedAt(), null
+                row.createdAt(), row.modifiedAt(), null,
+                row.weekendPrice(), row.minGuests(), row.extraGuestPrice(),
+                row.pricePerPlate(), row.bedrooms()
         );
     }
 
@@ -146,6 +150,7 @@ public class PropertyService {
             "propertyDetailSummaries",
             "propertyV2Details", "propertyCities" }, allEntries = true)
     public PropertyResponse create(PropertyRequest request) {
+        assertPropertyCodeAvailable(null, request);
         Property property = new Property();
         property.setId(request.id()); // preserved if provided, generated in BaseEntity otherwise
         applyRequest(property, request);
@@ -159,6 +164,7 @@ public class PropertyService {
             "propertyV2Details", "propertyCities" }, allEntries = true)
     public PropertyResponse update(String id, PropertyRequest request) {
         Property property = getOrThrow(id);
+        assertPropertyCodeAvailable(property, request);
         applyRequest(property, request);
         Property saved = propertyRepository.save(property);
         return toResponse(saved, resolveEffectiveSale(saved));
@@ -181,10 +187,77 @@ public class PropertyService {
             "propertyDetailSummaries",
             "propertyV2Details", "propertyCities" }, allEntries = true)
     public PropertyResponse setListingStatus(String id, ListingStatus status) {
+        return setListingStatus(id, status, null);
+    }
+
+    /**
+     * Admin approve/reject with the reject reason the submitting
+     * partner/listing partner will see in their app. Reason is optional
+     * in the API so the existing Admin reject button keeps working
+     * until the Admin page sends one; approving clears any old reason.
+     */
+    @Transactional
+    @CacheEvict(cacheNames = { "flashSales", "propertySearch", "propertyV2Search", "propertyCards", "propertyDetails",
+            "propertyDetailSummaries",
+            "propertyV2Details", "propertyCities" }, allEntries = true)
+    public PropertyResponse setListingStatus(String id, ListingStatus status, String rejectionReason) {
         Property property = getOrThrow(id);
         property.setStatus(status);
+        if (status == ListingStatus.REJECTED) {
+            String reason = rejectionReason == null ? null : rejectionReason.trim();
+            property.setRejectionReason(reason == null || reason.isEmpty() ? null
+                    : reason.substring(0, Math.min(reason.length(), 500)));
+        } else {
+            property.setRejectionReason(null);
+        }
         Property saved = propertyRepository.save(property);
         return toResponse(saved, resolveEffectiveSale(saved));
+    }
+
+    /**
+     * A public code (Farmhouse 1335, HH 102, ...) already registered on
+     * another property - in any status, waiting included - can never be
+     * given again, whether it arrives through the title or the slug and
+     * whether the property comes from Admin, Partner Mode or the Listing
+     * Partner app; every create/update passes through here. Keeping the
+     * property's own existing code on edit is always allowed, so a
+     * legacy duplicate can still be edited and cleaned up. The series
+     * lock is held until this transaction commits, so two saves at the
+     * same moment cannot both take the same new code.
+     */
+    private void assertPropertyCodeAvailable(Property existing, PropertyRequest request) {
+        Set<PropertyCode.Code> candidate = PropertyCode.codesOf(request.title(), request.slug());
+        if (candidate.isEmpty()) {
+            return;
+        }
+        Set<PropertyCode.Code> own = existing == null
+                ? Set.of()
+                : PropertyCode.codesOf(existing.getTitle(), existing.getSlug());
+        Set<PropertyCode.Code> newCodes = new HashSet<>(candidate);
+        newCodes.removeAll(own);
+        if (newCodes.isEmpty()) {
+            return;
+        }
+        newCodes.stream()
+                .map(PropertyCode.Code::series)
+                .distinct()
+                .sorted(Comparator.comparing(Enum::name))
+                .forEach(series -> propertyRepository.lockPropertyCodeSeries(
+                        PropertyCode.lockKey(series)));
+        for (var row : propertyRepository.findAllPropertyCodes()) {
+            if (existing != null && row.id().equals(existing.getId())) {
+                continue;
+            }
+            if (request.id() != null && row.id().equals(request.id())) {
+                continue;
+            }
+            for (PropertyCode.Code taken : PropertyCode.codesOf(row.title(), row.slug())) {
+                if (newCodes.contains(taken)) {
+                    throw new BadRequestException("Property code " + taken.display()
+                            + " is already in use. Please use a different code.");
+                }
+            }
+        }
     }
 
     private void applyRequest(Property property, PropertyRequest request) {
@@ -202,6 +275,9 @@ public class PropertyService {
         property.setCapacity(request.capacity());
         property.setContactPhone(request.contactPhone());
         property.setStatus(request.status() != null ? request.status() : ListingStatus.ACTIVE);
+        if (property.getStatus() != ListingStatus.REJECTED) {
+            property.setRejectionReason(null);
+        }
 
         if (request.amenityIds() != null || request.amenities() != null) {
             Set<Amenity> amenities = new HashSet<>();
@@ -287,7 +363,8 @@ public class PropertyService {
                 p.getLatitude(), p.getLongitude(), p.getStartingPrice(), p.getEndingPrice(),
                 p.getCapacity(), p.getContactPhone(), p.getStatus(),
                 amenityNames, images, avgRating, p.getCreatedAt(), p.getModifiedAt(),
-                effectiveSale);
+                effectiveSale, p.getWeekendPrice(), p.getMinGuests(), p.getExtraGuestPrice(),
+                p.getPricePerPlate(), p.getBedrooms());
     }
 
     private PropertyV2Response toV2Response(
@@ -301,7 +378,9 @@ public class PropertyService {
                 response.type(), response.address(), response.city(), response.latitude(), response.longitude(),
                 response.startingPrice(), response.endingPrice(), response.capacity(), response.contactPhone(),
                 response.status(), response.amenities(), response.images(), response.averageRating(),
-                response.createdAt(), response.modifiedAt(), response.flashSale());
+                response.createdAt(), response.modifiedAt(), response.flashSale(),
+                response.weekendPrice(), response.minGuests(), response.extraGuestPrice(),
+                response.pricePerPlate(), response.bedrooms());
     }
 
     private Map<String, EffectiveFlashSaleResponse> resolveEffectiveSales(

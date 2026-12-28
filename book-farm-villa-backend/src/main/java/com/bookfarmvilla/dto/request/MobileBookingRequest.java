@@ -2,6 +2,7 @@ package com.bookfarmvilla.dto.request;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -25,6 +26,14 @@ public record MobileBookingRequest(
         LocalDate checkInDate,
 
         @NotNull(message = "Check-out date is required")
-        LocalDate checkOutDate
+        LocalDate checkOutDate,
+
+        /** Guests chosen in the app; price is still computed on the server. */
+        @Positive(message = "Guests must be positive")
+        Integer guests
 ) {
+    public MobileBookingRequest(String propertyId, String transactionReference,
+            LocalDate checkInDate, LocalDate checkOutDate) {
+        this(propertyId, transactionReference, checkInDate, checkOutDate, null);
+    }
 }
