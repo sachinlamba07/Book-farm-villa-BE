@@ -100,6 +100,15 @@ class MobilePartnerServiceTest {
         // Edit form reopens filled: owner sees own original name + contact.
         assertEquals("My Original Farm", response.content().get(0).originalPropertyName());
         assertEquals("Contact Person", response.content().get(0).contactName());
+        // Linked old website property: saara purana data Edit form ke liye
+        // wapas aana chahiye, khaali nahi (28 Dec Farmhouse 1335 case).
+        assertEquals("Old saved description", response.content().get(0).description());
+        assertEquals("Old Area", response.content().get(0).area());
+        assertEquals(28.61, response.content().get(0).latitude());
+        assertEquals(77.20, response.content().get(0).longitude());
+        assertEquals(List.of("Swimming Pool"), response.content().get(0).amenities());
+        assertEquals(List.of("https://img.example/old.jpg"),
+                response.content().get(0).imageUrls());
         verify(propertyRepository).findByOwnerUserId(PARTNER_ID, pageable);
         verify(propertyRepository, never()).findByOwnerUserId(eq(OTHER_PARTNER_ID), any());
     }
@@ -187,6 +196,18 @@ class MobilePartnerServiceTest {
         property.setContactName("Contact Person");
         property.setContactPhone("9876543210");
         property.setStatus(ListingStatus.ACTIVE);
+        property.setDescription("Old saved description");
+        property.setArea("Old Area");
+        property.setLatitude(28.61);
+        property.setLongitude(77.20);
+        com.bookfarmvilla.entity.Amenity pool = new com.bookfarmvilla.entity.Amenity();
+        pool.setName("Swimming Pool");
+        property.setAmenities(java.util.Set.of(pool));
+        com.bookfarmvilla.entity.PropertyImage image =
+                new com.bookfarmvilla.entity.PropertyImage();
+        image.setUrl("https://img.example/old.jpg");
+        image.setPrimary(true);
+        property.setImages(List.of(image));
         return property;
     }
 

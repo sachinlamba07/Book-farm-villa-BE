@@ -501,7 +501,21 @@ public class MobilePartnerService {
                 property.getExtraGuestPrice(),
                 property.getPricePerPlate(),
                 property.getBedrooms(),
-                property.getStatus() == ListingStatus.REJECTED ? property.getRejectionReason() : null);
+                property.getStatus() == ListingStatus.REJECTED ? property.getRejectionReason() : null,
+                property.getDescription(),
+                property.getArea(),
+                property.getLatitude(),
+                property.getLongitude(),
+                property.getAmenities() == null ? List.of()
+                        : property.getAmenities().stream()
+                                .map(amenity -> amenity.getName())
+                                .filter(name -> name != null && !name.isBlank())
+                                .sorted().toList(),
+                property.getImages() == null ? List.of()
+                        : property.getImages().stream()
+                                .map(image -> image.getUrl())
+                                .filter(url -> url != null && !url.isBlank())
+                                .toList());
     }
 
     private MobilePartnerBookingResponse toBookingResponse(Booking booking) {
