@@ -68,7 +68,8 @@ public class SecurityConfig {
                                 "/api/auth/listing-partner/signup")
                         .permitAll()
                         // Mobile app OTP login (demo OTP until WhatsApp OTP is connected)
-                        .requestMatchers(HttpMethod.POST, "/api/mobile/auth/otp/request", "/api/mobile/auth/otp/verify")
+                        .requestMatchers(HttpMethod.POST, "/api/mobile/auth/check-user",
+                                "/api/mobile/auth/otp/request", "/api/mobile/auth/otp/verify")
                         .permitAll()
 
                         // Public website features

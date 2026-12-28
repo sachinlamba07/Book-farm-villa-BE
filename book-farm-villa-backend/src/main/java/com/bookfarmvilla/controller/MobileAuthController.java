@@ -3,6 +3,7 @@ package com.bookfarmvilla.controller;
 import com.bookfarmvilla.dto.request.MobileOtpRequest;
 import com.bookfarmvilla.dto.request.MobileOtpVerifyRequest;
 import com.bookfarmvilla.dto.response.AuthResponse;
+import com.bookfarmvilla.dto.response.MobileCheckUserResponse;
 import com.bookfarmvilla.dto.response.MobileOtpResponse;
 import com.bookfarmvilla.service.MobileAuthService;
 import jakarta.validation.Valid;
@@ -25,6 +26,11 @@ public class MobileAuthController {
 
     public MobileAuthController(MobileAuthService mobileAuthService) {
         this.mobileAuthService = mobileAuthService;
+    }
+
+    @PostMapping("/check-user")
+    public ResponseEntity<MobileCheckUserResponse> checkUser(@Valid @RequestBody MobileOtpRequest request) {
+        return ResponseEntity.ok(mobileAuthService.checkUser(request));
     }
 
     @PostMapping("/otp/request")

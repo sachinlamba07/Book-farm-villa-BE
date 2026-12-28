@@ -4,6 +4,7 @@ import com.bookfarmvilla.config.JwtUtil;
 import com.bookfarmvilla.dto.request.MobileOtpRequest;
 import com.bookfarmvilla.dto.request.MobileOtpVerifyRequest;
 import com.bookfarmvilla.dto.response.AuthResponse;
+import com.bookfarmvilla.dto.response.MobileCheckUserResponse;
 import com.bookfarmvilla.dto.response.MobileOtpResponse;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.Role;
@@ -93,6 +94,33 @@ public class MobileAuthService {
                 true);
     }
 
+    /**
+     * Login screen pehle ye check karti hai: number registered hai ya
+     * nahi. Registered nahi hai to app Sign Up par bhejti hai — bina
+     * register kiye OTP login nahi hona chahiye (Guest ban jata tha).
+     * Sirf haan/na jata hai, naam ya koi detail nahi.
+     */
+    public MobileCheckUserResponse checkUser(MobileOtpRequest request) {
+        String phone = normalizePhone(request.phone());
+        boolean registered = userRepository.findByPhone(phone)
+                .map(MobileAuthService::isRegistered)
+                .orElse(false);
+        return new MobileCheckUserResponse(registered);
+    }
+
+    /**
+     * Asli registration = naam wala account. "Guest" naam wali row
+     * purane login se bani placeholder hai, registered nahi mani
+     * jayegi — woh number Sign Up karke naam/DOB dega tabhi login
+     * hoga. Owner placeholder ("Property Owner" ya owner ka naam,
+     * listing/link se bana) registered hai, taaki owner apne number
+     * se Partner Mode me login kar sake.
+     */
+    static boolean isRegistered(User user) {
+        return user.getName() != null && !user.getName().isBlank()
+                && !"Guest".equalsIgnoreCase(user.getName().trim());
+    }
+
     @Transactional
     public AuthResponse verifyOtp(MobileOtpVerifyRequest request) {
         String phone = normalizePhone(request.phone());
@@ -113,15 +141,38 @@ public class MobileAuthService {
         }
         challenges.remove(phone);
 
-        User user = userRepository.findByPhone(phone).orElseGet(() -> createMobileUser(phone, request));
-        // Placeholder name from owner creation: take the real name sent
-        // on partner/customer sign-up so both modes show the same name.
-        if (request.name() != null && !request.name().isBlank()
-                && (user.getName() == null || user.getName().isBlank()
-                        || "Guest".equals(user.getName())
-                        || "Property Owner".equals(user.getName()))) {
-            user.setName(request.name().trim());
-            userRepository.save(user);
+        User existing = userRepository.findByPhone(phone).orElse(null);
+        User user;
+        if (existing == null || !isRegistered(existing)) {
+            // Bina register kiye login nahi: naya account sirf Sign Up
+            // se banta hai, jahan naam + date of birth (18+) aata hai.
+            // Login screen se naam/DOB nahi aata, isliye unregistered
+            // number yahi ruk jayega, Guest account nahi banega.
+            if (request.name() == null || request.name().isBlank()
+                    || request.dateOfBirth() == null) {
+                throw new BadRequestException(
+                        "This number is not registered. Please Sign Up first.");
+            }
+            if (Period.between(request.dateOfBirth(), LocalDate.now(clock)).getYears() < 18) {
+                throw new BadRequestException("You must be 18 or older to create an account.");
+            }
+            if (existing == null) {
+                user = createMobileUser(phone, request);
+            } else {
+                // Purani Guest placeholder row: Sign Up par asli naam
+                // bhar do, wahi account registered ho jayega.
+                existing.setName(request.name().trim());
+                user = userRepository.save(existing);
+            }
+        } else {
+            user = existing;
+            // Placeholder name from owner creation: take the real name
+            // sent on sign-up so both modes show the same name.
+            if (request.name() != null && !request.name().isBlank()
+                    && "Property Owner".equals(user.getName())) {
+                user.setName(request.name().trim());
+                userRepository.save(user);
+            }
         }
         // Legacy rejected listing sign-ups were also closed; that must
         // not block customer/partner OTP login on the same mobile.
@@ -140,12 +191,10 @@ public class MobileAuthService {
     }
 
     private User createMobileUser(String phone, MobileOtpVerifyRequest request) {
-        if (request.dateOfBirth() != null
-                && Period.between(request.dateOfBirth(), LocalDate.now(clock)).getYears() < 18) {
-            throw new BadRequestException("You must be 18 or older to create an account.");
-        }
+        // Naam + DOB (18+) upar verifyOtp me check ho chuka hai;
+        // bina naam ke Guest account kabhi nahi banta.
         User user = new User();
-        user.setName(request.name() == null || request.name().isBlank() ? "Guest" : request.name().trim());
+        user.setName(request.name().trim());
         // Placeholder unique email: the users table requires one. Real email
         // can be collected later; this address is never mailed to.
         user.setEmail(phone + "@mobile.bookfarmvilla.local");

@@ -27,6 +27,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -76,7 +79,7 @@ class MobileAuthServiceTest {
     }
 
     @Test
-    void verifyCreatesGuestUserForNewPhone() {
+    void verifyCreatesUserOnSignupForNewPhone() {
         service.requestOtp(new MobileOtpRequest(PHONE));
         when(userRepository.findByPhone(PHONE)).thenReturn(Optional.empty());
         when(passwordEncoder.encode(any())).thenReturn("encoded");
@@ -166,6 +169,75 @@ class MobileAuthServiceTest {
         when(userRepository.findByPhone(PHONE)).thenReturn(Optional.empty());
         assertThrows(BadRequestException.class, () -> service.verifyOtp(
                 new MobileOtpVerifyRequest(PHONE, "1234", "Kid", LocalDate.of(2020, 1, 1))));
+    }
+
+    @Test
+    void loginWithUnregisteredNumberIsRejectedAndCreatesNothing() {
+        service.requestOtp(new MobileOtpRequest(PHONE));
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.empty());
+        BadRequestException error = assertThrows(BadRequestException.class,
+                () -> service.verifyOtp(new MobileOtpVerifyRequest(PHONE, "1234", null, null)));
+        assertEquals("This number is not registered. Please Sign Up first.", error.getMessage());
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void signupWithoutNameOrDateOfBirthIsRejected() {
+        service.requestOtp(new MobileOtpRequest(PHONE));
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.empty());
+        assertThrows(BadRequestException.class, () -> service.verifyOtp(
+                new MobileOtpVerifyRequest(PHONE, "1234", "Nitin", null)));
+        service.requestOtp(new MobileOtpRequest(PHONE));
+        assertThrows(BadRequestException.class, () -> service.verifyOtp(
+                new MobileOtpVerifyRequest(PHONE, "1234", null, LocalDate.of(2000, 1, 1))));
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void oldGuestPlaceholderCannotLoginButSignupRegistersIt() {
+        User guest = new User();
+        guest.setId("guest-id");
+        guest.setName("Guest");
+        guest.setEmail(PHONE + "@mobile.bookfarmvilla.local");
+        guest.setPhone(PHONE);
+        guest.setRole(Role.GUEST);
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.of(guest));
+
+        service.requestOtp(new MobileOtpRequest(PHONE));
+        assertThrows(BadRequestException.class,
+                () -> service.verifyOtp(new MobileOtpVerifyRequest(PHONE, "1234", null, null)));
+
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jwtUtil.generateToken("guest-id", PHONE + "@mobile.bookfarmvilla.local", "GUEST"))
+                .thenReturn("token");
+        service.requestOtp(new MobileOtpRequest(PHONE));
+        AuthResponse response = service.verifyOtp(new MobileOtpVerifyRequest(
+                PHONE, "1234", "Nitin", LocalDate.of(2000, 1, 1)));
+        assertEquals("Nitin", response.name());
+    }
+
+    @Test
+    void checkUserReportsRegisteredOnlyForNamedAccounts() {
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.empty());
+        assertFalse(service.checkUser(new MobileOtpRequest(PHONE)).registered());
+
+        User guest = new User();
+        guest.setName("Guest");
+        guest.setPhone(PHONE);
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.of(guest));
+        assertFalse(service.checkUser(new MobileOtpRequest(PHONE)).registered());
+
+        User owner = new User();
+        owner.setName("Property Owner");
+        owner.setPhone(PHONE);
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.of(owner));
+        assertTrue(service.checkUser(new MobileOtpRequest(PHONE)).registered());
+
+        User customer = new User();
+        customer.setName("Nitin");
+        customer.setPhone(PHONE);
+        when(userRepository.findByPhone(PHONE)).thenReturn(Optional.of(customer));
+        assertTrue(service.checkUser(new MobileOtpRequest(PHONE)).registered());
     }
 
     private static class MutableClock extends Clock {
