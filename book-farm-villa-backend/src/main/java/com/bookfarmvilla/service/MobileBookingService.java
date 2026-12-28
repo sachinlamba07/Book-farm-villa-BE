@@ -130,6 +130,9 @@ public class MobileBookingService {
                 booking.getPaymentMode(),
                 booking.getStatus(),
                 booking.getPaymentStatus(),
+                booking.getPartnerAcceptedAt(),
+                booking.getPartnerCheckinAt(),
+                booking.getPartnerCheckoutAt(),
                 booking.getCreatedAt(),
                 booking.getModifiedAt());
     }

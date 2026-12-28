@@ -19,6 +19,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
@@ -129,4 +130,16 @@ public class Booking extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_status", nullable = false)
     private PaymentStatus paymentStatus = PaymentStatus.UNPAID;
+
+    /** Partner tapped Accept Booking (seen it). Null = not accepted yet. */
+    @Column(name = "partner_accepted_at")
+    private Instant partnerAcceptedAt;
+
+    /** Partner tapped Check-in on the booking day. Null = not checked in. */
+    @Column(name = "partner_checkin_at")
+    private Instant partnerCheckinAt;
+
+    /** Partner tapped Check-out; booking becomes COMPLETED. */
+    @Column(name = "partner_checkout_at")
+    private Instant partnerCheckoutAt;
 }

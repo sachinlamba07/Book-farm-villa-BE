@@ -33,6 +33,9 @@ public record MobileBookingResponse(
         String paymentMode,
         BookingStatus status,
         PaymentStatus paymentStatus,
+        Instant partnerAcceptedAt,
+        Instant partnerCheckinAt,
+        Instant partnerCheckoutAt,
         Instant createdAt,
         Instant modifiedAt
 ) {

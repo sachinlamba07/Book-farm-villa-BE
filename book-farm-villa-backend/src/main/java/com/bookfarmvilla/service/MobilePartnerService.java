@@ -11,11 +11,17 @@ import com.bookfarmvilla.dto.response.PageResponse;
 import com.bookfarmvilla.entity.Booking;
 import com.bookfarmvilla.entity.Property;
 import com.bookfarmvilla.entity.User;
+import com.bookfarmvilla.entity.PartnerEarning;
+import com.bookfarmvilla.entity.ReferralEarning;
+import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
 import com.bookfarmvilla.entity.enums.Role;
+import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.BookingRepository;
+import com.bookfarmvilla.repository.PartnerEarningRepository;
+import com.bookfarmvilla.repository.ReferralEarningRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
 import com.bookfarmvilla.repository.UserRepository;
 import org.springframework.data.domain.Page;
@@ -27,6 +33,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -51,17 +62,26 @@ public class MobilePartnerService {
     private final UserRepository userRepository;
     private final PropertyService propertyService;
     private final PasswordEncoder passwordEncoder;
+    private final PartnerEarningRepository partnerEarningRepository;
+    private final ReferralEarningRepository referralEarningRepository;
+    private final Clock clock;
 
     public MobilePartnerService(PropertyRepository propertyRepository,
                                 BookingRepository bookingRepository,
                                 UserRepository userRepository,
                                 PropertyService propertyService,
-                                PasswordEncoder passwordEncoder) {
+                                PasswordEncoder passwordEncoder,
+                                PartnerEarningRepository partnerEarningRepository,
+                                ReferralEarningRepository referralEarningRepository,
+                                Clock clock) {
         this.propertyRepository = propertyRepository;
         this.bookingRepository = bookingRepository;
         this.userRepository = userRepository;
         this.propertyService = propertyService;
         this.passwordEncoder = passwordEncoder;
+        this.partnerEarningRepository = partnerEarningRepository;
+        this.referralEarningRepository = referralEarningRepository;
+        this.clock = clock;
     }
 
     /**
@@ -226,6 +246,100 @@ public class MobilePartnerService {
         return prefix + (max + 1);
     }
 
+    /**
+     * Partner taps Accept Booking: booking is already CONFIRMED, Accept only
+     * records the partner has seen it (no Reject option). Idempotent - a
+     * second tap keeps the first accepted time.
+     */
+    @Transactional
+    public MobilePartnerBookingResponse acceptOwnBooking(String userId, String bookingId) {
+        Booking booking = ownBooking(userId, bookingId);
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            throw new BadRequestException("This booking is cancelled.");
+        }
+        if (booking.getStatus() != BookingStatus.CONFIRMED
+                && booking.getStatus() != BookingStatus.COMPLETED) {
+            throw new BadRequestException("This booking is not confirmed yet.");
+        }
+        if (booking.getPartnerAcceptedAt() == null) {
+            booking.setPartnerAcceptedAt(clock.instant());
+            bookingRepository.save(booking);
+        }
+        return toBookingResponse(booking);
+    }
+
+    /**
+     * Partner taps Check-in when the guest reaches, on the booking day
+     * (check-in date through check-out date, IST). Only the partner can do
+     * this, only on their own property's confirmed booking. Idempotent.
+     */
+    @Transactional
+    public MobilePartnerBookingResponse checkInOwnBooking(String userId, String bookingId) {
+        Booking booking = ownBooking(userId, bookingId);
+        if (booking.getPartnerCheckinAt() != null) {
+            return toBookingResponse(booking);
+        }
+        if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            throw new BadRequestException("Check-in is available only on a confirmed booking.");
+        }
+        LocalDate start = booking.getCheckInDate() != null
+                ? booking.getCheckInDate() : booking.getBookingDate();
+        LocalDate end = booking.getCheckOutDate() != null ? booking.getCheckOutDate() : start;
+        LocalDate today = LocalDate.now(clock.withZone(ZoneId.of("Asia/Kolkata")));
+        if (today.isBefore(start)) {
+            throw new BadRequestException("Check-in will open on the booking date.");
+        }
+        if (today.isAfter(end)) {
+            throw new BadRequestException("This booking date has passed. Please contact Support.");
+        }
+        booking.setPartnerCheckinAt(clock.instant());
+        return toBookingResponse(bookingRepository.save(booking));
+    }
+
+    /**
+     * Partner taps Check-out: booking becomes COMPLETED and the locked 10%
+     * (and referral/listing earnings on this booking) open 12 hours after
+     * check-out - earlier of the modelled time and actual check-out + 12h,
+     * so a late tap never delays money that was already due. Idempotent.
+     */
+    @Transactional
+    public MobilePartnerBookingResponse checkOutOwnBooking(String userId, String bookingId) {
+        Booking booking = ownBooking(userId, bookingId);
+        if (booking.getPartnerCheckoutAt() != null) {
+            return toBookingResponse(booking);
+        }
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            throw new BadRequestException("This booking is cancelled.");
+        }
+        if (booking.getPartnerCheckinAt() == null) {
+            throw new BadRequestException("Please tap Check-in first.");
+        }
+        Instant now = clock.instant();
+        booking.setPartnerCheckoutAt(now);
+        booking.setStatus(BookingStatus.COMPLETED);
+        bookingRepository.save(booking);
+        Instant opensAt = now.plus(12, ChronoUnit.HOURS);
+        partnerEarningRepository.findByBookingId(booking.getId()).ifPresent(earning -> {
+            if (opensAt.isBefore(earning.getLockedOpensAt())) {
+                earning.setLockedOpensAt(opensAt);
+                partnerEarningRepository.save(earning);
+            }
+        });
+        for (ReferralEarning earning : referralEarningRepository.findByBookingId(booking.getId())) {
+            if (!earning.isCancelled() && opensAt.isBefore(earning.getAvailableAt())) {
+                earning.setAvailableAt(opensAt);
+                referralEarningRepository.save(earning);
+            }
+        }
+        return toBookingResponse(booking);
+    }
+
+    /** Own booking by id or booking number; another partner's reads as not found. */
+    private Booking ownBooking(String userId, String bookingId) {
+        return bookingRepository.findOwnByIdOrNumber(bookingId, userId)
+                .orElseThrow(() -> ResourceNotFoundException.of("Booking", bookingId));
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<MobilePartnerPropertyResponse> listOwnProperties(String userId, Pageable pageable) {
         Page<Property> page = propertyRepository.findByOwnerUserId(userId, unsorted(pageable));
@@ -285,6 +399,9 @@ public class MobilePartnerService {
                 balance,
                 booking.getStatus(),
                 booking.getPaymentStatus(),
+                booking.getPartnerAcceptedAt(),
+                booking.getPartnerCheckinAt(),
+                booking.getPartnerCheckoutAt(),
                 booking.getCreatedAt(),
                 booking.getModifiedAt());
     }

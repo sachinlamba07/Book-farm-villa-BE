@@ -17,7 +17,11 @@ import com.bookfarmvilla.dto.request.PropertyRequest;
 import com.bookfarmvilla.dto.response.PropertyResponse;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
+import com.bookfarmvilla.entity.PartnerEarning;
+import com.bookfarmvilla.exception.BadRequestException;
+import com.bookfarmvilla.repository.PartnerEarningRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
+import com.bookfarmvilla.repository.ReferralEarningRepository;
 import com.bookfarmvilla.repository.UserRepository;
 import org.mockito.ArgumentCaptor;
 
@@ -35,7 +39,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,6 +72,15 @@ class MobilePartnerServiceTest {
 
     @Mock
     private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+
+    @Mock
+    private PartnerEarningRepository partnerEarningRepository;
+
+    @Mock
+    private ReferralEarningRepository referralEarningRepository;
+
+    @Mock
+    private Clock clock;
 
     @InjectMocks
     private MobilePartnerService service;
@@ -285,6 +301,75 @@ class MobilePartnerServiceTest {
         service.updateOwnProperty(PARTNER_ID, "property-1", blankContact);
 
         assertEquals("Contact Person", own.getContactName());
+    }
+
+    @Test
+    void partnerAcceptsOwnConfirmedBookingOnce() {
+        Booking own = booking();
+        Instant now = Instant.parse("2026-12-28T08:00:00Z");
+        when(bookingRepository.findOwnByIdOrNumber("BFV-1", PARTNER_ID)).thenReturn(Optional.of(own));
+        when(clock.instant()).thenReturn(now);
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var first = service.acceptOwnBooking(PARTNER_ID, "BFV-1");
+        var second = service.acceptOwnBooking(PARTNER_ID, "BFV-1");
+
+        assertEquals(now, first.partnerAcceptedAt());
+        assertEquals(now, second.partnerAcceptedAt());
+    }
+
+    @Test
+    void acceptAnotherPartnersBookingIsNotFound() {
+        when(bookingRepository.findOwnByIdOrNumber("BFV-1", OTHER_PARTNER_ID))
+                .thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.acceptOwnBooking(OTHER_PARTNER_ID, "BFV-1"));
+    }
+
+    @Test
+    void checkInOnBookingDayAndCheckOutCompletesAndOpensLockedEarlier() {
+        Booking own = booking();
+        own.setCheckInDate(LocalDate.of(2026, 12, 28));
+        own.setCheckOutDate(LocalDate.of(2026, 12, 29));
+        Instant now = Instant.parse("2026-12-28T08:30:00Z"); // 2:00 PM IST
+        when(bookingRepository.findOwnByIdOrNumber("BFV-1", PARTNER_ID)).thenReturn(Optional.of(own));
+        when(clock.instant()).thenReturn(now);
+        when(clock.withZone(ZoneId.of("Asia/Kolkata")))
+                .thenReturn(Clock.fixed(now, ZoneId.of("Asia/Kolkata")));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var checkedIn = service.checkInOwnBooking(PARTNER_ID, "BFV-1");
+        assertEquals(now, checkedIn.partnerCheckinAt());
+
+        PartnerEarning earning = new PartnerEarning();
+        earning.setLockedOpensAt(Instant.parse("2026-12-29T17:30:00Z"));
+        when(partnerEarningRepository.findByBookingId("booking-1")).thenReturn(Optional.of(earning));
+        when(referralEarningRepository.findByBookingId("booking-1")).thenReturn(List.of());
+
+        var checkedOut = service.checkOutOwnBooking(PARTNER_ID, "BFV-1");
+        assertEquals(now, checkedOut.partnerCheckoutAt());
+        assertEquals(BookingStatus.COMPLETED, checkedOut.status());
+        // Locked opens check-out + 12h, earlier than the modelled time.
+        assertEquals(now.plusSeconds(12 * 3600), earning.getLockedOpensAt());
+    }
+
+    @Test
+    void checkOutBeforeCheckInIsRejected() {
+        Booking own = booking();
+        when(bookingRepository.findOwnByIdOrNumber("BFV-1", PARTNER_ID)).thenReturn(Optional.of(own));
+        assertThrows(BadRequestException.class,
+                () -> service.checkOutOwnBooking(PARTNER_ID, "BFV-1"));
+    }
+
+    @Test
+    void checkInBeforeBookingDateIsRejected() {
+        Booking own = booking();
+        Instant now = Instant.parse("2026-12-28T08:30:00Z");
+        when(bookingRepository.findOwnByIdOrNumber("BFV-1", PARTNER_ID)).thenReturn(Optional.of(own));
+        when(clock.withZone(ZoneId.of("Asia/Kolkata")))
+                .thenReturn(Clock.fixed(now, ZoneId.of("Asia/Kolkata")));
+        assertThrows(BadRequestException.class,
+                () -> service.checkInOwnBooking(PARTNER_ID, "BFV-1"));
     }
 
     private MobilePartnerPropertyRequest request() {
