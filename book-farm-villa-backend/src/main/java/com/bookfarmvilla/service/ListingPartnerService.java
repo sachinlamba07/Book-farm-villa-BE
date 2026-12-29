@@ -435,9 +435,13 @@ public class ListingPartnerService {
             throw new BadRequestException(label + " is not a valid PDF file");
         }
         String content = new String(bytes, StandardCharsets.ISO_8859_1);
+        // Scan only the PDF structure (dictionaries), never the binary
+        // stream data: compressed page/font bytes randomly contain
+        // sequences like "/aa" or "/js" and normal PDFs were rejected.
+        String structure = content.replaceAll("(?s)stream\\r?\\n.*?endstream", " ");
         // Un-hide obfuscated names like /Java#53cript before scanning.
         java.util.regex.Matcher hex = java.util.regex.Pattern
-                .compile("#([0-9A-Fa-f]{2})").matcher(content);
+                .compile("#([0-9A-Fa-f]{2})").matcher(structure);
         StringBuilder normalized = new StringBuilder();
         while (hex.find()) {
             hex.appendReplacement(normalized, java.util.regex.Matcher.quoteReplacement(
@@ -445,10 +449,18 @@ public class ListingPartnerService {
         }
         hex.appendTail(normalized);
         String scan = normalized.toString().toLowerCase();
+        // Token must be a whole PDF name (next char a delimiter), so
+        // names like /AAPL or /JSON do not match. /AcroForm alone is a
+        // normal form dictionary in government PDFs and is allowed;
+        // script inside it still trips /JavaScript or /JS below.
         for (String token : new String[]{"/javascript", "/js", "/openaction", "/aa",
-                "/launch", "/embeddedfile", "/richmedia", "/acroform", "/xfa"}) {
-            if (scan.contains(token)) {
-                throw new BadRequestException(label + " PDF is not allowed");
+                "/launch", "/embeddedfile", "/richmedia", "/xfa"}) {
+            if (java.util.regex.Pattern.compile(
+                    java.util.regex.Pattern.quote(token) + "(?![a-z0-9])")
+                    .matcher(scan).find()) {
+                throw new BadRequestException(label
+                        + " PDF is not allowed. Please upload the original"
+                        + " Police Verification PDF without any password.");
             }
         }
     }

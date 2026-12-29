@@ -455,6 +455,21 @@ class ListingPartnerServiceTest {
     }
 
     @Test
+    void signUpAcceptsNormalPdfWithFormAndBinaryStream() {
+        // Normal government-style PDF: /AcroForm dictionary plus binary
+        // stream bytes that happen to contain "/aa" and "/js" must pass.
+        String normalPdf = "data:application/pdf;base64," + java.util.Base64.getEncoder()
+                .encodeToString(("%PDF-1.4\n1 0 obj<</Type/Catalog/AcroForm 2 0 R>>endobj\n"
+                        + "3 0 obj<</Length 20>>stream\n/aa/js binary bytes\nendstream endobj\n"
+                        + "trailer<</Root 1 0 R>>\n%%EOF")
+                        .getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        ListingPartnerAccountResponse response = service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678",
+                        "secret123", JPEG, JPEG, PNG, normalPdf));
+        org.junit.jupiter.api.Assertions.assertTrue(response.policeVerificationUploaded());
+    }
+
+    @Test
     void uploadSecurityRejectsNonCloudinaryAndSvgUrls() {
         assertThrows(BadRequestException.class, () ->
                 UploadSecurity.validateCloudinaryImageUrls(
