@@ -40,6 +40,18 @@ public interface BookingRepository extends JpaRepository<Booking, String>, JpaSp
     List<Booking> findByStatusAndPartnerCheckinAtLessThanEqualAndPartnerCheckoutAtIsNull(
             BookingStatus status, java.time.Instant cutoff);
 
+    /**
+     * Auto-complete candidates (36-hour rule): confirmed bookings whose
+     * check-in (or booking) date is on/before the cutoff date and whose
+     * partner never tapped Check-out. Exact 36-hour moment is checked
+     * in the service from the scheduled check-in time.
+     */
+    @Query("select booking from Booking booking where booking.status = :status "
+            + "and booking.partnerCheckoutAt is null "
+            + "and coalesce(booking.checkInDate, booking.bookingDate) <= :cutoffDate")
+    List<Booking> findAutoCompleteCandidates(@Param("status") BookingStatus status,
+                                             @Param("cutoffDate") java.time.LocalDate cutoffDate);
+
     /** BFV Listing Partner app: bookings only on properties they listed. */
     @Query("select booking from Booking booking join booking.property property "
             + "where property.listingReferrerUser.id = :listingReferrerUserId "

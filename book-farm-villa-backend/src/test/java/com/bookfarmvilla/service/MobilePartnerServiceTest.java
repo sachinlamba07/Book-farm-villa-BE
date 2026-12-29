@@ -424,7 +424,7 @@ class MobilePartnerServiceTest {
     }
 
     @Test
-    void checkInSchedulesUnlock24HoursLaterIfNoCheckOut() {
+    void checkInSchedulesUnlock36HoursAfterBookingDateIfNoCheckOut() {
         Booking own = booking();
         own.setCheckInDate(LocalDate.of(2026, 12, 28));
         own.setCheckOutDate(LocalDate.of(2026, 12, 29));
@@ -444,20 +444,22 @@ class MobilePartnerServiceTest {
 
         service.checkInOwnBooking(PARTNER_ID, "BFV-1");
 
-        assertEquals(now.plusSeconds(24 * 3600), earning.getLockedOpensAt());
-        assertEquals(now.plusSeconds(24 * 3600), referral.getAvailableAt());
+        // Booking date 28 Dec 2:00 PM IST + 36 hours = 30 Dec 2:00 AM IST.
+        assertEquals(now.plusSeconds(36 * 3600), earning.getLockedOpensAt());
+        assertEquals(now.plusSeconds(36 * 3600), referral.getAvailableAt());
     }
 
     @Test
-    void bookingAutoCompletes24HoursAfterCheckInWithoutCheckOut() {
+    void bookingAutoCompletes36HoursAfterBookingDateWithoutCheckOut() {
         Booking own = booking();
+        own.setCheckInDate(LocalDate.of(2026, 12, 28));
+        own.setCheckOutDate(LocalDate.of(2026, 12, 29));
         Instant checkin = Instant.parse("2026-12-28T08:30:00Z");
         own.setPartnerCheckinAt(checkin);
-        Instant now = checkin.plusSeconds(25 * 3600);
+        Instant now = checkin.plusSeconds(37 * 3600);
         when(clock.instant()).thenReturn(now);
-        when(bookingRepository
-                .findByStatusAndPartnerCheckinAtLessThanEqualAndPartnerCheckoutAtIsNull(
-                        BookingStatus.CONFIRMED, now.minusSeconds(24 * 3600)))
+        when(bookingRepository.findAutoCompleteCandidates(
+                        BookingStatus.CONFIRMED, LocalDate.of(2026, 12, 28)))
                 .thenReturn(List.of(own));
         when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
         PartnerEarning earning = new PartnerEarning();
@@ -470,7 +472,7 @@ class MobilePartnerServiceTest {
         assertEquals(1, completed);
         assertEquals(BookingStatus.COMPLETED, own.getStatus());
         assertEquals(null, own.getPartnerCheckoutAt());
-        assertEquals(checkin.plusSeconds(24 * 3600), earning.getLockedOpensAt());
+        assertEquals(checkin.plusSeconds(36 * 3600), earning.getLockedOpensAt());
     }
 
     @Test

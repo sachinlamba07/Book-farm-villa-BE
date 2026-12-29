@@ -13,6 +13,7 @@ import com.bookfarmvilla.entity.PayoutRequest;
 import com.bookfarmvilla.entity.Property;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.PayoutMethod;
 import com.bookfarmvilla.entity.enums.PayoutStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
@@ -96,9 +97,9 @@ class PartnerMoneyServiceTest {
         assertEquals(PARTNER_ID, earning.getPartnerUser().getId());
         // Check-in 2026-12-30, minus 7 days, 2:00 PM IST = 08:30 UTC.
         assertEquals(Instant.parse("2026-12-23T08:30:00Z"), earning.getWithdrawalOpensAt());
-        // Locked opens check-in (30 Dec 2:00 PM IST) + 24 hours = 31 Dec
-        // 2:00 PM IST, later than check-out 31 Dec 11:00 AM IST.
-        assertEquals(Instant.parse("2026-12-31T08:30:00Z"), earning.getLockedOpensAt());
+        // Locked opens booking date (30 Dec 2:00 PM IST) + 36 hours =
+        // 1 Jan 2:00 AM IST, later than check-out 31 Dec 11:00 AM IST.
+        assertEquals(Instant.parse("2026-12-31T20:30:00Z"), earning.getLockedOpensAt());
     }
 
     @Test
@@ -410,6 +411,7 @@ class PartnerMoneyServiceTest {
         booking.setCheckOutDate(LocalDate.of(2026, 12, 31));
         booking.setAmount(amount);
         booking.setStatus(BookingStatus.CONFIRMED);
+        booking.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
         return booking;
     }
 

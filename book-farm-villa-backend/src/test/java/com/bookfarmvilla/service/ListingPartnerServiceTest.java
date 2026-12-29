@@ -11,6 +11,7 @@ import com.bookfarmvilla.entity.Booking;
 import com.bookfarmvilla.entity.Property;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
 import com.bookfarmvilla.entity.enums.Role;
@@ -343,6 +344,29 @@ class ListingPartnerServiceTest {
         assertFalse(history.get(1).available());
     }
 
+    @Test
+    void bookingHistoryUnpaidAndRefundedEarnNothing() {
+        when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(listingPartner(false)));
+        Booking unpaid = booking("booking-3", BookingStatus.CONFIRMED,
+                LocalDate.of(2026, 12, 22), "11800", "1800");
+        unpaid.setPaymentStatus(PaymentStatus.UNPAID);
+        Booking refunded = booking("booking-4", BookingStatus.CONFIRMED,
+                LocalDate.of(2026, 12, 23), "11800", "1800");
+        refunded.setPaymentStatus(PaymentStatus.REFUNDED);
+        when(bookingRepository.findByPropertyListingReferrerUserId(LISTING_PARTNER_ID))
+                .thenReturn(List.of(unpaid, refunded));
+        when(referralEarningRepository.findByEarnerUserId(LISTING_PARTNER_ID)).thenReturn(List.of());
+
+        List<ListingPartnerBookingHistoryResponse> history = service.bookingHistory(LISTING_PARTNER_ID);
+
+        assertEquals(PaymentStatus.UNPAID, history.get(0).paymentStatus());
+        assertEquals(BigDecimal.ZERO, history.get(0).earning());
+        assertFalse(history.get(0).available());
+        assertEquals(PaymentStatus.REFUNDED, history.get(1).paymentStatus());
+        assertEquals(BigDecimal.ZERO, history.get(1).earning());
+        assertFalse(history.get(1).available());
+    }
+
     private User listingPartner(boolean closed) {
         User user = new User();
         user.setId(LISTING_PARTNER_ID);
@@ -393,6 +417,7 @@ class ListingPartnerServiceTest {
         booking.setBookingNumber("BFV-" + id);
         booking.setProperty(property);
         booking.setStatus(status);
+        booking.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
         booking.setBookingDate(date);
         booking.setCheckInDate(date);
         booking.setCheckOutDate(date.plusDays(1));

@@ -21,7 +21,7 @@ import java.time.Instant;
  * Base is the venue amount, excluding GST and coupon/discount. Split of the
  * venue amount: 20% partner withdrawal share (opens 7 days before the
  * booking/check-in date at 2:00 PM IST), 10% company commission, 10% locked
- * until the Check-out tap (opens immediately) or check-in + 24 hours.
+ * until the Check-out tap (opens immediately) or booking date + 36 hours.
  * Whether a part is currently available is computed at read time (see
  * EarningUnlock), not stored, so it can never go stale.
  */

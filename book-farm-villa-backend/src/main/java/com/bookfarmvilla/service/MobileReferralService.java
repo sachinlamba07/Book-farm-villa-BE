@@ -19,6 +19,7 @@ import com.bookfarmvilla.entity.ReferralJoin;
 import com.bookfarmvilla.entity.ReferralProfile;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.ReferralEarningSource;
 import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.exception.DuplicateResourceException;
@@ -65,7 +66,7 @@ import java.util.Optional;
  * booking of that property.
  *
  * Earnings are pending until the partner taps Check-out (opens
- * immediately) or 24 hours after the Check-in tap (Nitin rule, 28
+ * immediately) or 36 hours after the booking date (Nitin rule, 29
  * Dec), like Slice 3's locked part - see EarningUnlock. A booking
  * marked COMPLETED releases earnings immediately; cancelled bookings
  * count towards no balance.
@@ -295,7 +296,11 @@ public class MobileReferralService {
     public List<ReferralEarning> recordBookingEarning(Booking booking) {
         List<ReferralEarning> created = new ArrayList<>();
         if (booking == null || booking.getId() == null
-                || booking.getStatus() == BookingStatus.CANCELLED) {
+                || booking.getStatus() == BookingStatus.CANCELLED
+                // Earning sirf paid / partially paid booking par banti
+                // hai; unpaid ya refunded par kuch record nahi hoga.
+                || (booking.getPaymentStatus() != PaymentStatus.PAID
+                        && booking.getPaymentStatus() != PaymentStatus.PARTIALLY_PAID)) {
             return created;
         }
         BigDecimal venueAmount = venueAmount(booking);
@@ -594,9 +599,9 @@ public class MobileReferralService {
 
     /**
      * Modelled unlock for a new earning row - same rule as the partner
-     * locked part (EarningUnlock): later of scheduled check-in + 24
+     * locked part (EarningUnlock): later of scheduled check-in + 36
      * hours and scheduled check-out. A Check-out tap opens it
-     * immediately, a Check-in tap at check-in + 24 hours.
+     * immediately, otherwise at booking date + 36 hours.
      */
     static Instant availableAt(Booking booking) {
         return EarningUnlock.modelled(booking);

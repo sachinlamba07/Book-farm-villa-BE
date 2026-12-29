@@ -15,6 +15,7 @@ import com.bookfarmvilla.entity.ReferralJoin;
 import com.bookfarmvilla.entity.ReferralProfile;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
 import com.bookfarmvilla.entity.enums.ReferralEarningSource;
 import com.bookfarmvilla.exception.BadRequestException;
@@ -112,9 +113,9 @@ class MobileReferralServiceTest {
         assertMoney("10000", earning.getVenueAmount());
         assertMoney("2", earning.getPercent());
         assertMoney("200", earning.getAmount());
-        // Pending until check-in (30 Dec 2:00 PM IST) + 24 hours =
-        // 31 Dec 2:00 PM IST = 08:30 UTC (check-out tap opens sooner).
-        assertEquals(Instant.parse("2026-12-31T08:30:00Z"), earning.getAvailableAt());
+        // Pending until booking date (30 Dec 2:00 PM IST) + 36 hours =
+        // 1 Jan 2:00 AM IST = 31 Dec 20:30 UTC (check-out opens sooner).
+        assertEquals(Instant.parse("2026-12-31T20:30:00Z"), earning.getAvailableAt());
         assertFalse(earning.isAvailableAt(NOW));
     }
 
@@ -457,6 +458,7 @@ class MobileReferralServiceTest {
         booking.setCheckOutDate(LocalDate.of(2026, 12, 31));
         booking.setAmount(amount);
         booking.setStatus(BookingStatus.CONFIRMED);
+        booking.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
         return booking;
     }
 

@@ -2,32 +2,30 @@ package com.bookfarmvilla.util;
 
 import com.bookfarmvilla.entity.Booking;
 import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.PaymentStatus;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 
 /**
  * When booking earnings open (partner locked 10%, Refer &amp; Earn,
  * creator coupon and Listing Partner 1% - one rule everywhere).
  *
- * Nitin rule (28 Dec): a Check-out tap opens the money immediately; if
- * Check-out is never tapped, the money opens 24 hours after the
- * Check-in tap. Rows created before that rule stored a modelled
- * "check-out + 12 hours" time, which kept money showing as Locked in
- * the summary long after Money History already called it Available
- * (and it could not be withdrawn either). Availability is therefore
- * computed at read time from the booking itself:
+ * Nitin rule (29 Dec): a Check-out tap opens the money immediately;
+ * if Check-out is never tapped, the money opens automatically 36
+ * hours after the booking (scheduled check-in) date and time - the
+ * Check-in tap does not matter, so it also works while the official
+ * app is not live yet. Availability is computed at read time from
+ * the booking itself, so rows stored under the old 24-hour rule
+ * follow the same 36-hour time:
  *
  * - COMPLETED booking: open now (Check-out tap time if there is one).
- * - Check-in tapped: open at check-in + 24 hours at the latest.
- * - No tap at all (old bookings from before the buttons existed):
- *   open at the later of scheduled check-in + 24 hours and the
- *   scheduled check-out time, so a multi-day stay never opens early.
- *
- * The stored time is only ever moved earlier by this, never later.
+ * - Otherwise: open at the later of scheduled check-in + 36 hours
+ *   and the scheduled check-out time, so a multi-day stay never
+ *   opens before check-out. A normal one-day stay (2:00 PM check-in)
+ *   opens exactly 36 hours after check-in.
  */
 public final class EarningUnlock {
 
@@ -55,17 +53,14 @@ public final class EarningUnlock {
                     : now;
             return stored != null && stored.isBefore(opened) ? stored : opened;
         }
-        Instant candidate = booking.getPartnerCheckinAt() != null
-                ? booking.getPartnerCheckinAt().plus(24, ChronoUnit.HOURS)
-                : fallback(booking);
-        if (candidate == null) {
-            return stored;
-        }
-        return stored != null && stored.isBefore(candidate) ? stored : candidate;
+        Instant candidate = fallback(booking);
+        return candidate != null ? candidate : stored;
     }
 
     public static boolean isOpen(Instant stored, Booking booking, Instant now) {
-        if (booking != null && booking.getStatus() == BookingStatus.CANCELLED) {
+        if (booking != null && (booking.getStatus() == BookingStatus.CANCELLED
+                || booking.getPaymentStatus() == PaymentStatus.REFUNDED
+                || booking.getPaymentStatus() == PaymentStatus.UNPAID)) {
             return false;
         }
         Instant opensAt = effective(stored, booking, now);
@@ -73,8 +68,9 @@ public final class EarningUnlock {
     }
 
     /**
-     * No-tap fallback: later of scheduled check-in + 24 hours and the
-     * scheduled check-out time. Null when the booking has no dates.
+     * Auto-unlock time: later of scheduled check-in (booking date)
+     * + 36 hours and the scheduled check-out time. Null when the
+     * booking has no dates.
      */
     private static Instant fallback(Booking booking) {
         if (booking == null) {
@@ -89,8 +85,8 @@ public final class EarningUnlock {
         LocalTime checkInTime = booking.getStartTime() != null
                 ? booking.getStartTime()
                 : DEFAULT_CHECK_IN_TIME;
-        Instant checkInPlus24 = checkInDate.atTime(checkInTime).atZone(IST)
-                .plusHours(24).toInstant();
+        Instant checkInPlus36 = checkInDate.atTime(checkInTime).atZone(IST)
+                .plusHours(36).toInstant();
         LocalDate checkOutDate = booking.getCheckOutDate() != null
                 ? booking.getCheckOutDate()
                 : checkInDate;
@@ -98,6 +94,6 @@ public final class EarningUnlock {
                 ? booking.getEndTime()
                 : DEFAULT_CHECK_OUT_TIME;
         Instant checkOut = checkOutDate.atTime(checkOutTime).atZone(IST).toInstant();
-        return checkInPlus24.isAfter(checkOut) ? checkInPlus24 : checkOut;
+        return checkInPlus36.isAfter(checkOut) ? checkInPlus36 : checkOut;
     }
 }

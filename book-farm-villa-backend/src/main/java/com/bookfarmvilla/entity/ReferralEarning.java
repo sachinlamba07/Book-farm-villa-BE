@@ -1,6 +1,7 @@
 package com.bookfarmvilla.entity;
 
 import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.ReferralEarningSource;
 import com.bookfarmvilla.util.EarningUnlock;
 import jakarta.persistence.Column;
@@ -22,11 +23,10 @@ import java.time.Instant;
  * One Refer &amp; Earn earning for one booking and source (referral /
  * creator coupon / listing). Base is the venue amount, excluding GST and
  * coupon/discount, same as the Slice 3 partner money split. Pending
- * until the partner taps Check-out (opens immediately) or 24 hours
- * after the Check-in tap (Nitin rule, 28 Dec); see EarningUnlock for
- * the read-time rule that also frees rows stored under the old
- * modelled check-out + 12 hours time. Cancelled bookings count
- * towards no balance. Availability is computed at read time.
+ * until the partner taps Check-out (opens immediately) or 36 hours
+ * after the booking date (Nitin rule, 29 Dec); see EarningUnlock.
+ * Cancelled, refunded and unpaid bookings count towards no balance.
+ * Availability is computed at read time.
  */
 @Entity
 @Table(name = "referral_earnings")
@@ -72,12 +72,16 @@ public class ReferralEarning extends BaseEntity {
     @Column(name = "available_at", nullable = false)
     private Instant availableAt;
 
-    /** Pending until check-out / check-in + 24h; cancelled never opens. */
+    /** Pending until check-out / booking date + 36h; cancelled never opens. */
     public boolean isAvailableAt(Instant now) {
         return EarningUnlock.isOpen(availableAt, booking, now);
     }
 
+    /** Cancelled, refunded or unpaid booking ki earning kisi balance
+     *  me nahi gini jayegi (1% sirf paid / partially paid par). */
     public boolean isCancelled() {
-        return booking != null && booking.getStatus() == BookingStatus.CANCELLED;
+        return booking != null && (booking.getStatus() == BookingStatus.CANCELLED
+                || booking.getPaymentStatus() == PaymentStatus.REFUNDED
+                || booking.getPaymentStatus() == PaymentStatus.UNPAID);
     }
 }

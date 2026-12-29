@@ -7,7 +7,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Hourly: completes confirmed bookings whose partner tapped Check-in
- * 24+ hours ago and never tapped Check-out (Nitin rule, 28 Dec), which
+ * and never tapped Check-out, once booking date + 36 hours
+ * has passed (Nitin rule, 29 Dec), which
  * also opens the partner locked 10% and referral/creator/listing
  * earnings on those bookings. The same completion also runs lazily
  * when a partner lists bookings, so a missed run is not fatal.
@@ -27,7 +28,7 @@ public class BookingAutoCompleteScheduler {
     public void completeCheckedInBookings() {
         int completed = mobilePartnerService.completeBookingsCheckedInOver24Hours();
         if (completed > 0) {
-            log.info("Auto-completed {} booking(s) checked in over 24 hours ago", completed);
+            log.info("Auto-completed {} booking(s) past booking date + 36 hours", completed);
         }
     }
 }

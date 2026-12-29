@@ -14,6 +14,7 @@ import com.bookfarmvilla.entity.ReferralEarning;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.ListingStatus;
+import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
 import com.bookfarmvilla.entity.enums.ReferralEarningSource;
 import com.bookfarmvilla.entity.enums.Role;
@@ -503,19 +504,25 @@ public class ListingPartnerService {
     private ListingPartnerBookingHistoryResponse toHistoryResponse(
             Booking booking, ReferralEarning recorded, Instant now) {
         Property property = booking.getProperty();
-        boolean cancelled = booking.getStatus() == BookingStatus.CANCELLED;
+        // 1% sirf paid / partially paid booking par. Admin unpaid ya
+        // refund kar de to earning zero — History me Cancelled/Unpaid
+        // dikhega, hisaab me nahi gina jayega.
+        boolean cancelled = booking.getStatus() == BookingStatus.CANCELLED
+                || booking.getPaymentStatus() == PaymentStatus.REFUNDED;
+        boolean unpaid = booking.getPaymentStatus() == PaymentStatus.UNPAID;
+        boolean noEarning = cancelled || unpaid;
         BigDecimal venueAmount;
         BigDecimal earning;
         boolean available;
         if (recorded != null) {
             venueAmount = recorded.getVenueAmount();
-            earning = cancelled ? BigDecimal.ZERO : recorded.getAmount();
-            available = recorded.isAvailableAt(now);
+            earning = noEarning ? BigDecimal.ZERO : recorded.getAmount();
+            available = !noEarning && recorded.isAvailableAt(now);
         } else {
             venueAmount = MobileReferralService.venueAmount(booking);
-            earning = cancelled ? BigDecimal.ZERO
+            earning = noEarning ? BigDecimal.ZERO
                     : MobileReferralService.percentOf(venueAmount, MobileReferralService.LISTING_PERCENT);
-            available = !cancelled && (booking.getStatus() == BookingStatus.COMPLETED
+            available = !noEarning && (booking.getStatus() == BookingStatus.COMPLETED
                     || !now.isBefore(MobileReferralService.availableAt(booking)));
         }
         String propertyName = property == null ? null
@@ -533,7 +540,8 @@ public class ListingPartnerService {
                 venueAmount,
                 earning,
                 available,
-                booking.getStatus());
+                booking.getStatus(),
+                booking.getPaymentStatus());
     }
 
     /** Role is enforced by @PreAuthorize; this also blocks a closed account's old token. */

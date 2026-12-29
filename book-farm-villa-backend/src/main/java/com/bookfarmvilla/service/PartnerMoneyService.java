@@ -15,6 +15,7 @@ import com.bookfarmvilla.entity.PayoutRequest;
 import com.bookfarmvilla.entity.ReferralEarning;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.PayoutMethod;
 import com.bookfarmvilla.entity.enums.PayoutStatus;
 import com.bookfarmvilla.exception.BadRequestException;
@@ -51,8 +52,8 @@ import java.util.Optional;
  * GST. The advance split of the venue amount is 20% partner withdrawal
  * share + 10% company commission + 10% locked. The withdrawal share opens
  * 7 days before the booking (check-in) date at 2:00 PM IST. The locked part
- * opens immediately on the partner's Check-out tap, or 24 hours after the
- * Check-in tap if Check-out is never tapped (Nitin rule, 28 Dec); see
+ * opens immediately on the partner's Check-out tap, or 36 hours after the
+ * booking date if Check-out is never tapped (Nitin rule, 29 Dec); see
  * EarningUnlock for the read-time rule that also frees rows stored under
  * the old modelled check-out + 12 hours time. Cancelled bookings'
  * earnings count towards no balance.
@@ -118,6 +119,10 @@ public class PartnerMoneyService {
             return existing;
         }
         if (booking.getStatus() == BookingStatus.CANCELLED
+                // Split sirf paid / partially paid booking par; unpaid
+                // ya refunded par koi earning record nahi banti.
+                || (booking.getPaymentStatus() != PaymentStatus.PAID
+                        && booking.getPaymentStatus() != PaymentStatus.PARTIALLY_PAID)
                 || booking.getProperty() == null
                 || booking.getProperty().getOwnerUser() == null) {
             return Optional.empty();
@@ -316,7 +321,9 @@ public class PartnerMoneyService {
         List<PartnerEarning> earnings = earningRepository.findByPartnerUserId(userId);
         for (PartnerEarning earning : earnings) {
             if (earning.getBooking() != null
-                    && earning.getBooking().getStatus() == BookingStatus.CANCELLED) {
+                    && (earning.getBooking().getStatus() == BookingStatus.CANCELLED
+                            || earning.getBooking().getPaymentStatus() == PaymentStatus.REFUNDED
+                            || earning.getBooking().getPaymentStatus() == PaymentStatus.UNPAID)) {
                 continue;
             }
             totalEarning = totalEarning
@@ -382,9 +389,9 @@ public class PartnerMoneyService {
 
     /**
      * Modelled locked-part unlock for a new row: later of scheduled
-     * check-in + 24 hours and scheduled check-out (EarningUnlock). A
+     * booking date + 36 hours and scheduled check-out (EarningUnlock). A
      * Check-out tap moves it to that moment, a Check-in tap to
-     * check-in + 24 hours, whichever comes first.
+     * booking date + 36 hours, whichever comes first.
      */
     private Instant lockedOpensAt(Booking booking) {
         return EarningUnlock.modelled(booking);
@@ -392,7 +399,10 @@ public class PartnerMoneyService {
 
     private PartnerEarningResponse toEarningResponse(PartnerEarning earning, Instant now) {
         Booking booking = earning.getBooking();
-        boolean cancelled = booking != null && booking.getStatus() == BookingStatus.CANCELLED;
+        boolean cancelled = booking != null
+                && (booking.getStatus() == BookingStatus.CANCELLED
+                        || booking.getPaymentStatus() == PaymentStatus.REFUNDED
+                        || booking.getPaymentStatus() == PaymentStatus.UNPAID);
         return new PartnerEarningResponse(
                 earning.getId(),
                 booking != null ? booking.getId() : null,

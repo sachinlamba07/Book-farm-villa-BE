@@ -24,6 +24,7 @@ import com.bookfarmvilla.repository.PartnerEarningRepository;
 import com.bookfarmvilla.repository.ReferralEarningRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
 import com.bookfarmvilla.repository.UserRepository;
+import com.bookfarmvilla.util.EarningUnlock;
 import com.bookfarmvilla.util.PropertyCode;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -388,14 +389,13 @@ public class MobilePartnerService {
         Instant now = clock.instant();
         booking.setPartnerCheckinAt(now);
         Booking saved = bookingRepository.save(booking);
-        // Nitin rule (28 Dec): if the partner never taps Check-out, the
-        // booking completes 24 hours after the Check-in tap and every
-        // earning on it (partner locked 10%, Refer & Earn, creator,
-        // Listing Partner 1%) opens then. Setting the unlock times now
-        // means the money opens at +24h even before the auto-complete
-        // job flips the status; an earlier modelled time is kept, so
-        // money is never delayed versus the old rule.
-        unlockEarningsAt(saved, now.plus(24, ChronoUnit.HOURS));
+        // Nitin rule (29 Dec): if the partner never taps Check-out,
+        // every earning on the booking (partner locked 10%, Refer &
+        // Earn, creator, Listing Partner 1%) opens automatically 36
+        // hours after the booking (scheduled check-in) date/time,
+        // whether Check-in was tapped or not. EarningUnlock computes
+        // that at read time; the stored times are aligned here too.
+        unlockEarningsAt(saved, EarningUnlock.modelled(saved));
         return toBookingResponse(saved);
     }
 
@@ -448,27 +448,35 @@ public class MobilePartnerService {
     }
 
     /**
-     * Auto-complete (Nitin rule, 28 Dec): a confirmed booking whose
-     * partner tapped Check-in 24+ hours ago and never tapped Check-out
-     * becomes COMPLETED, and its earnings open (they were already
-     * scheduled for check-in + 24h at check-in time). partnerCheckoutAt
-     * stays null - the partner did not tap it. Called hourly by
-     * BookingAutoCompleteScheduler and lazily when the partner lists
-     * bookings, so it also happens if a scheduled run was missed.
-     * Returns how many bookings were completed.
+     * Auto-complete (Nitin rule, 29 Dec): a confirmed booking whose
+     * partner tapped Check-in and never tapped Check-out becomes
+     * COMPLETED once the booking (scheduled check-in) date/time + 36
+     * hours has passed, and its earnings open then (EarningUnlock
+     * already opens the money at that moment at read time, tap or no
+     * tap). partnerCheckoutAt stays null - the partner did not tap
+     * it. Called hourly by BookingAutoCompleteScheduler and lazily
+     * when the partner lists bookings, so it also happens if a
+     * scheduled run was missed. Returns how many were completed.
+     * Method name kept from the old 24-hour rule.
      */
     @Transactional
     public int completeBookingsCheckedInOver24Hours() {
-        Instant cutoff = clock.instant().minus(24, ChronoUnit.HOURS);
-        List<Booking> due = bookingRepository
-                .findByStatusAndPartnerCheckinAtLessThanEqualAndPartnerCheckoutAtIsNull(
-                        BookingStatus.CONFIRMED, cutoff);
-        for (Booking booking : due) {
+        Instant now = clock.instant();
+        LocalDate cutoffDate = LocalDate.ofInstant(
+                now.minus(36, ChronoUnit.HOURS), ZoneId.of("Asia/Kolkata"));
+        int completed = 0;
+        for (Booking booking : bookingRepository.findAutoCompleteCandidates(
+                BookingStatus.CONFIRMED, cutoffDate)) {
+            if (booking.getPartnerCheckinAt() == null
+                    || now.isBefore(EarningUnlock.modelled(booking))) {
+                continue;
+            }
             booking.setStatus(BookingStatus.COMPLETED);
             bookingRepository.save(booking);
-            unlockEarningsAt(booking, booking.getPartnerCheckinAt().plus(24, ChronoUnit.HOURS));
+            unlockEarningsAt(booking, EarningUnlock.modelled(booking));
+            completed++;
         }
-        return due.size();
+        return completed;
     }
 
     /** Own booking by id or booking number; another partner's reads as not found. */

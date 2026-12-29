@@ -2,6 +2,7 @@ package com.bookfarmvilla.util;
 
 import com.bookfarmvilla.entity.Booking;
 import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.PaymentStatus;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -23,24 +24,23 @@ class EarningUnlockTest {
         booking.setCheckInDate(checkIn);
         booking.setCheckOutDate(checkOut);
         booking.setStatus(BookingStatus.CONFIRMED);
+        booking.setPaymentStatus(PaymentStatus.PARTIALLY_PAID);
         return booking;
     }
 
     @Test
-    void oldBookingWithNoTapOpens24HoursAfterScheduledCheckIn() {
-        // Regression (Nitin screenshot, 28 Dec 2:27 PM): booking of
-        // 27 Dec, Money History said Available but the Locked card
-        // still held Rs 1,600 and it could not be withdrawn.
+    void bookingWithNoTapOpens36HoursAfterBookingDate() {
+        // Nitin rule (29 Dec): booking date 27 Dec, scheduled check-in
+        // 2:00 PM IST + 36 hours = 29 Dec 2:00 AM IST, tap or no tap.
         Booking booking = booking(LocalDate.of(2026, 12, 27), LocalDate.of(2026, 12, 28));
-        Instant screenshotTime = Instant.parse("2026-12-28T08:57:00Z"); // 2:27 PM IST
 
-        assertTrue(EarningUnlock.isOpen(OLD_STORED, booking, screenshotTime));
-        // Scheduled check-in 27 Dec 2:00 PM IST + 24 hours.
-        assertEquals(Instant.parse("2026-12-28T08:30:00Z"),
-                EarningUnlock.effective(OLD_STORED, booking, screenshotTime));
-        // Not open before that moment.
+        assertEquals(Instant.parse("2026-12-28T20:30:00Z"),
+                EarningUnlock.effective(OLD_STORED, booking,
+                        Instant.parse("2026-12-28T08:57:00Z")));
         assertFalse(EarningUnlock.isOpen(OLD_STORED, booking,
-                Instant.parse("2026-12-28T08:29:00Z")));
+                Instant.parse("2026-12-28T20:29:00Z")));
+        assertTrue(EarningUnlock.isOpen(OLD_STORED, booking,
+                Instant.parse("2026-12-28T20:30:00Z")));
     }
 
     @Test
@@ -56,14 +56,15 @@ class EarningUnlockTest {
     }
 
     @Test
-    void checkInTapOpens24HoursLaterAndCheckOutTapImmediately() {
+    void checkInTapDoesNotChange36HoursAndCheckOutTapOpensImmediately() {
         Booking booking = booking(LocalDate.of(2026, 12, 27), LocalDate.of(2026, 12, 28));
         booking.setPartnerCheckinAt(Instant.parse("2026-12-27T10:00:00Z"));
 
+        // Still booking date 27 Dec 2:00 PM IST + 36 hours.
         assertFalse(EarningUnlock.isOpen(OLD_STORED, booking,
-                Instant.parse("2026-12-28T09:59:00Z")));
+                Instant.parse("2026-12-28T20:29:00Z")));
         assertTrue(EarningUnlock.isOpen(OLD_STORED, booking,
-                Instant.parse("2026-12-28T10:00:00Z")));
+                Instant.parse("2026-12-28T20:30:00Z")));
 
         booking.setPartnerCheckoutAt(Instant.parse("2026-12-28T05:30:00Z"));
         booking.setStatus(BookingStatus.COMPLETED);
