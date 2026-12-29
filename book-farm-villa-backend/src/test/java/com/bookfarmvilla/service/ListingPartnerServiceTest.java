@@ -463,6 +463,10 @@ class ListingPartnerServiceTest {
                         + "3 0 obj<</Length 20>>stream\n/aa/js binary bytes\nendstream endobj\n"
                         + "trailer<</Root 1 0 R>>\n%%EOF")
                         .getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.empty());
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("secret123")).thenReturn("hash");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
         ListingPartnerAccountResponse response = service.signUp(
                 new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678",
                         "secret123", JPEG, JPEG, PNG, normalPdf));
