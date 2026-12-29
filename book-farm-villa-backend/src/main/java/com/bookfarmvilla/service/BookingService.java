@@ -196,9 +196,29 @@ public class BookingService {
         booking.setEndTime(request.endTime());
         booking.setGstin(blankToNull(request.gstin()));
         booking.setPlaceOfSupply(blankToNull(request.placeOfSupply()));
-        List<BookingLineItemRequest> effectiveLineItems = createBooking
-                ? expandVenueChargeForDays(request)
-                : request.lineItems();
+        BigDecimal discount = request.discountAmount() != null
+                ? request.discountAmount() : BigDecimal.ZERO;
+        BigDecimal gst = request.gstAmount() != null ? request.gstAmount() : BigDecimal.ZERO;
+        BigDecimal amount = request.amount();
+        List<BookingLineItemRequest> effectiveLineItems;
+        if (createBooking) {
+            effectiveLineItems = expandVenueChargeForDays(request);
+        } else {
+            // Edit repair only: the Admin form can send the Venue Charge
+            // line back as one day (quantity 1) while GST and total
+            // already carry the full stay (detail then showed subtotal
+            // Rs 10,000 + GST Rs 28,800 = Rs 38,800 against a saved
+            // total of Rs 1,88,800). When the expanded line is exactly
+            // what the sent total needs, save the expanded line so
+            // subtotal, GST and total agree. A consistent old booking
+            // (total matches its one-day line) is never expanded.
+            List<BookingLineItemRequest> expanded = expandVenueChargeForDays(request);
+            effectiveLineItems = !expanded.equals(request.lineItems())
+                    && amount != null
+                    && subtotalOf(expanded).subtract(discount).add(gst).compareTo(amount) == 0
+                    ? expanded
+                    : request.lineItems();
+        }
         booking.getLineItems().clear();
         booking.getLineItems().addAll(toLineItems(effectiveLineItems));
 
@@ -222,10 +242,6 @@ public class BookingService {
         // GST and total all use the full stay price. Edits never
         // auto-change price or GST, so an old booking's saved total is
         // not changed behind the team's back.
-        BigDecimal discount = request.discountAmount() != null
-                ? request.discountAmount() : BigDecimal.ZERO;
-        BigDecimal gst = request.gstAmount() != null ? request.gstAmount() : BigDecimal.ZERO;
-        BigDecimal amount = request.amount();
         if (createBooking && effectiveLineItems != null && !effectiveLineItems.isEmpty()) {
             BigDecimal subtotal = effectiveLineItems.stream()
                     .map(BookingLineItemRequest::amount)
@@ -240,12 +256,24 @@ public class BookingService {
         }
         booking.setAmount(amount);
         booking.setAdvanceAmount(request.advanceAmount() != null ? request.advanceAmount() : BigDecimal.ZERO);
-        booking.setCommissionPercentage(request.commissionPercentage() != null
+        BigDecimal commissionPercentage = request.commissionPercentage() != null
                 ? request.commissionPercentage()
-                : BigDecimal.ZERO);
-        booking.setCommissionAmount(request.commissionAmount() != null
+                : BigDecimal.ZERO;
+        BigDecimal commissionAmount = request.commissionAmount() != null
                 ? request.commissionAmount()
-                : BigDecimal.ZERO);
+                : BigDecimal.ZERO;
+        // The form calculates commission from its (uncorrected) total.
+        // When the create guard corrected the total (GST auto-added or
+        // Venue Charge expanded over the days), commission follows the
+        // corrected total at the same percentage, so the detail page
+        // does not show commission on the old one-day total.
+        if (createBooking && commissionPercentage.signum() > 0
+                && amount != null && request.amount() != null
+                && amount.compareTo(request.amount()) != 0) {
+            commissionAmount = percentOf(amount, commissionPercentage);
+        }
+        booking.setCommissionPercentage(commissionPercentage);
+        booking.setCommissionAmount(commissionAmount);
         booking.setDiscountAmount(discount);
         booking.setGstAmount(gst);
         booking.setPaymentMode(blankToNull(request.paymentMode()));
@@ -266,8 +294,10 @@ public class BookingService {
      * Venue Charge line that still carries exactly one day's price
      * (quantity 1, amount = rate) is expanded to quantity = days and
      * amount = rate x days. Add-on services are never multiplied, a
-     * line already carrying the full-stay amount is left alone, and
-     * edits never reach this method, so old bookings cannot change.
+     * line already carrying the full-stay amount is left alone. On
+     * edit this only repairs a stale one-day line when the sent
+     * total already needs the expanded line (see applyRequest), so a
+     * consistent old booking cannot change.
      */
     private List<BookingLineItemRequest> expandVenueChargeForDays(BookingRequest request) {
         List<BookingLineItemRequest> lineItems = request.lineItems();
@@ -335,7 +365,110 @@ public class BookingService {
                 .orElseThrow(() -> ResourceNotFoundException.of("Booking", id));
     }
 
+    private BigDecimal subtotalOf(List<BookingLineItemRequest> lineItems) {
+        if (lineItems == null) {
+            return BigDecimal.ZERO;
+        }
+        return lineItems.stream()
+                .map(BookingLineItemRequest::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private BigDecimal percentOf(BigDecimal base, BigDecimal percentage) {
+        return base.multiply(percentage)
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP)
+                .stripTrailingZeros();
+    }
+
+    /**
+     * Detail-page repair for a booking saved with a one-day Venue
+     * Charge line but full-stay GST and total (subtotal Rs 10,000,
+     * GST Rs 28,800, total Rs 1,88,800): the Admin detail adds the
+     * line items itself, so it showed Rs 38,800. When expanding the
+     * Venue Charge over the booking days makes subtotal - discount
+     * + GST equal the saved total exactly, return the expanded line.
+     * Consistent bookings are returned untouched; nothing is written
+     * back to the database here.
+     */
+    private List<BookingLineItemResponse> repairedLineItems(Booking b) {
+        List<BookingLineItemResponse> original = b.getLineItems().stream()
+                .map(item -> new BookingLineItemResponse(
+                        item.getDescription(),
+                        item.getQuantity(),
+                        item.getRate(),
+                        item.getAmount()))
+                .toList();
+        if (b.getCheckInDate() == null || b.getCheckOutDate() == null
+                || b.getAmount() == null || original.isEmpty()) {
+            return original;
+        }
+        long days = Math.max(1, ChronoUnit.DAYS.between(b.getCheckInDate(), b.getCheckOutDate()));
+        if (days <= 1) {
+            return original;
+        }
+        BigDecimal discount = b.getDiscountAmount() != null ? b.getDiscountAmount() : BigDecimal.ZERO;
+        BigDecimal gst = b.getGstAmount() != null ? b.getGstAmount() : BigDecimal.ZERO;
+        BigDecimal subtotal = original.stream()
+                .map(BookingLineItemResponse::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (subtotal.subtract(discount).add(gst).compareTo(b.getAmount()) == 0) {
+            return original;
+        }
+        List<BookingLineItemResponse> expanded = new ArrayList<>(original.size());
+        boolean venueChargeDone = false;
+        for (BookingLineItemResponse item : original) {
+            BookingLineItemRequest asRequest = new BookingLineItemRequest(
+                    item.description(), item.quantity(), item.rate(), item.amount());
+            if (!venueChargeDone && isOneDayVenueCharge(asRequest, days)) {
+                expanded.add(new BookingLineItemResponse(
+                        item.description(),
+                        String.valueOf(days),
+                        item.rate(),
+                        item.rate().multiply(BigDecimal.valueOf(days))));
+                venueChargeDone = true;
+            } else {
+                expanded.add(item);
+            }
+        }
+        if (!venueChargeDone) {
+            return original;
+        }
+        BigDecimal expandedSubtotal = expanded.stream()
+                .map(BookingLineItemResponse::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return expandedSubtotal.subtract(discount).add(gst).compareTo(b.getAmount()) == 0
+                ? expanded
+                : original;
+    }
+
     private BookingResponse toResponse(Booking b) {
+        List<BookingLineItemResponse> lineItems = repairedLineItems(b);
+        BigDecimal commissionAmount = b.getCommissionAmount();
+        if (!lineItems.equals(b.getLineItems().stream()
+                        .map(item -> new BookingLineItemResponse(
+                                item.getDescription(), item.getQuantity(),
+                                item.getRate(), item.getAmount()))
+                        .toList())
+                && b.getCommissionPercentage() != null
+                && b.getCommissionPercentage().signum() > 0
+                && b.getAmount() != null) {
+            // Line items were repaired to the full stay; a commission
+            // still calculated on the one-day subtotal or on the wrong
+            // detail total follows the saved total instead.
+            BigDecimal discount = b.getDiscountAmount() != null ? b.getDiscountAmount() : BigDecimal.ZERO;
+            BigDecimal gst = b.getGstAmount() != null ? b.getGstAmount() : BigDecimal.ZERO;
+            BigDecimal savedSubtotal = b.getLineItems().stream()
+                    .map(BookingLineItem::getAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal staleOnSubtotal = percentOf(savedSubtotal, b.getCommissionPercentage());
+            BigDecimal staleOnWrongTotal = percentOf(
+                    savedSubtotal.subtract(discount).add(gst), b.getCommissionPercentage());
+            if (commissionAmount != null
+                    && (commissionAmount.compareTo(staleOnSubtotal) == 0
+                    || commissionAmount.compareTo(staleOnWrongTotal) == 0)) {
+                commissionAmount = percentOf(b.getAmount(), b.getCommissionPercentage());
+            }
+        }
         return new BookingResponse(
                 b.getId(),
                 b.getBookingNumber(),
@@ -353,17 +486,11 @@ public class BookingService {
                 b.getInvoiceNumber(),
                 b.getGstin(),
                 b.getPlaceOfSupply(),
-                b.getLineItems().stream()
-                        .map(item -> new BookingLineItemResponse(
-                                item.getDescription(),
-                                item.getQuantity(),
-                                item.getRate(),
-                                item.getAmount()))
-                        .toList(),
+                lineItems,
                 b.getAmount(),
                 b.getAdvanceAmount(),
                 b.getCommissionPercentage(),
-                b.getCommissionAmount(),
+                commissionAmount,
                 b.getDiscountAmount(),
                 b.getGstAmount(),
                 b.getPaymentMode(),

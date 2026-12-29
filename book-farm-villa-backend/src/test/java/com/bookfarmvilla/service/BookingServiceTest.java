@@ -4,6 +4,7 @@ import com.bookfarmvilla.dto.request.BookingLineItemRequest;
 import com.bookfarmvilla.dto.request.BookingRequest;
 import com.bookfarmvilla.dto.response.BookingResponse;
 import com.bookfarmvilla.entity.Booking;
+import com.bookfarmvilla.entity.BookingLineItem;
 import com.bookfarmvilla.entity.Property;
 import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.PaymentStatus;
@@ -268,6 +269,101 @@ class BookingServiceTest {
         assertEquals("1", response.lineItems().get(0).quantity());
         assertEquals(new BigDecimal("10000"), response.lineItems().get(0).amount());
         assertEquals(new BigDecimal("11800"), response.amount());
+    }
+
+    @Test
+    void detailRepairsOneDayLineWhenGstAndTotalCarryFullStay() {
+        // Nitin detail screenshot: saved total Rs 1,88,800 and GST
+        // Rs 28,800 (16 days), but the Venue Charge line still said
+        // 1 x Rs 10,000, so the detail page added subtotal Rs 10,000
+        // + GST Rs 28,800 and showed Grand Total Rs 38,800.
+        Booking saved = new Booking();
+        saved.setId("booking-detail");
+        saved.setBookingNumber("BFV-202612-00013");
+        saved.setCustomerName("test");
+        saved.setListingType(PropertyType.HOLIDAY_HOME);
+        saved.setBookingDate(LocalDate.of(2026, 12, 29));
+        saved.setCheckInDate(LocalDate.of(2026, 12, 30));
+        saved.setCheckOutDate(LocalDate.of(2027, 1, 15));
+        BookingLineItem venue = new BookingLineItem();
+        venue.setDescription("HH 1 - Venue Charge");
+        venue.setQuantity("1");
+        venue.setRate(new BigDecimal("10000"));
+        venue.setAmount(new BigDecimal("10000"));
+        saved.getLineItems().add(venue);
+        saved.setAmount(new BigDecimal("188800"));
+        saved.setGstAmount(new BigDecimal("28800"));
+        saved.setDiscountAmount(BigDecimal.ZERO);
+        saved.setCommissionPercentage(new BigDecimal("10"));
+        saved.setCommissionAmount(new BigDecimal("1000"));
+        when(bookingRepository.findById("booking-detail")).thenReturn(Optional.of(saved));
+
+        BookingResponse response = bookingService.findById("booking-detail");
+
+        assertEquals("16", response.lineItems().get(0).quantity());
+        assertEquals(new BigDecimal("160000"), response.lineItems().get(0).amount());
+        assertEquals(new BigDecimal("28800"), response.gstAmount());
+        assertEquals(new BigDecimal("188800"), response.amount());
+        assertEquals(new BigDecimal("18880"), response.commissionAmount());
+    }
+
+    @Test
+    void updateWithStaleOneDayLineAndFullStayTotalRepairsLine() {
+        Booking existing = new Booking();
+        existing.setId("booking-edit-detail");
+        existing.setInvoiceNumber("BFV-2026-1104-00012");
+        existing.setBookingNumber("BFV-202612-00013");
+        when(bookingRepository.findById("booking-edit-detail")).thenReturn(Optional.of(existing));
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // Edit form sends the line back as 1 day but GST/total already
+        // carry the full 16-day stay: save the expanded line.
+        BookingResponse response = bookingService.update("booking-edit-detail",
+                adminRequestWithItems(
+                        null, PropertyType.HOLIDAY_HOME,
+                        List.of(new BookingLineItemRequest(
+                                "HH 1 - Venue Charge", "1",
+                                new BigDecimal("10000"), new BigDecimal("10000"))),
+                        "28800", "188800",
+                        LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 15)));
+
+        assertEquals("16", response.lineItems().get(0).quantity());
+        assertEquals(new BigDecimal("160000"), response.lineItems().get(0).amount());
+        assertEquals(new BigDecimal("28800"), response.gstAmount());
+        assertEquals(new BigDecimal("188800"), response.amount());
+    }
+
+    @Test
+    void createMultiDayCommissionFollowsCorrectedTotal() {
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(invoiceNumberService.nextInvoiceNumber()).thenReturn("BFV-2026-1104-00013");
+        when(bookingNumberService.nextBookingNumber()).thenReturn("BFV-202612-00014");
+
+        // Form commission 10% was calculated on its Rs 10,000 total;
+        // after the days/GST correction it must be 10% of Rs 1,88,800.
+        BookingRequest base = adminRequestWithItems(
+                null, PropertyType.HOLIDAY_HOME,
+                List.of(new BookingLineItemRequest(
+                        "HH 1 - Venue Charge", "1",
+                        new BigDecimal("10000"), new BigDecimal("10000"))),
+                "0", "10000",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 15));
+        BookingRequest withCommission = new BookingRequest(
+                base.id(), base.customerName(), base.customerPhone(), base.customerEmail(),
+                base.propertyId(), base.listingType(), base.bookingDate(),
+                base.checkInDate(), base.checkOutDate(), base.startTime(), base.endTime(),
+                base.invoiceNumber(), base.gstin(), base.placeOfSupply(), base.lineItems(),
+                base.amount(), base.advanceAmount(),
+                new BigDecimal("10"), new BigDecimal("1000"),
+                base.discountAmount(), base.gstAmount(), base.paymentMode(),
+                base.transactionReference(), base.notes(), base.status(), base.paymentStatus());
+
+        BookingResponse response = bookingService.create(withCommission);
+
+        assertEquals(new BigDecimal("188800"), response.amount());
+        assertEquals(new BigDecimal("18880"), response.commissionAmount());
     }
 
     @Test
