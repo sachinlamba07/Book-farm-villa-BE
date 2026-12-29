@@ -395,7 +395,7 @@ public class MobilePartnerService {
         // hours after the booking (scheduled check-in) date/time,
         // whether Check-in was tapped or not. EarningUnlock computes
         // that at read time; the stored times are aligned here too.
-        unlockEarningsAt(saved, EarningUnlock.modelled(saved));
+        alignEarningsAt(saved, EarningUnlock.modelled(saved));
         return toBookingResponse(saved);
     }
 
@@ -424,6 +424,27 @@ public class MobilePartnerService {
         bookingRepository.save(booking);
         unlockEarningsAt(booking, now);
         return toBookingResponse(booking);
+    }
+
+    /**
+     * Aligns stored unlock times exactly to the modelled 36-hour
+     * time. Rows stored under the old rule can hold an earlier time;
+     * aligning (not only moving earlier) keeps the stored value equal
+     * to what EarningUnlock shows at read time.
+     */
+    private void alignEarningsAt(Booking booking, Instant opensAt) {
+        partnerEarningRepository.findByBookingId(booking.getId()).ifPresent(earning -> {
+            if (!opensAt.equals(earning.getLockedOpensAt())) {
+                earning.setLockedOpensAt(opensAt);
+                partnerEarningRepository.save(earning);
+            }
+        });
+        for (ReferralEarning earning : referralEarningRepository.findByBookingId(booking.getId())) {
+            if (!earning.isCancelled() && !opensAt.equals(earning.getAvailableAt())) {
+                earning.setAvailableAt(opensAt);
+                referralEarningRepository.save(earning);
+            }
+        }
     }
 
     /**
@@ -473,7 +494,7 @@ public class MobilePartnerService {
             }
             booking.setStatus(BookingStatus.COMPLETED);
             bookingRepository.save(booking);
-            unlockEarningsAt(booking, EarningUnlock.modelled(booking));
+            alignEarningsAt(booking, EarningUnlock.modelled(booking));
             completed++;
         }
         return completed;

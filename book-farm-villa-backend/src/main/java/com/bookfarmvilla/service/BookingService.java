@@ -375,9 +375,10 @@ public class BookingService {
     }
 
     private BigDecimal percentOf(BigDecimal base, BigDecimal percentage) {
+        // Keep money scale (18880.00): stripTrailingZeros turned it
+        // into 1.888E+4, which broke tests and could show in Admin.
         return base.multiply(percentage)
-                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP)
-                .stripTrailingZeros();
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
     }
 
     /**

@@ -304,7 +304,7 @@ class BookingServiceTest {
         assertEquals(new BigDecimal("160000"), response.lineItems().get(0).amount());
         assertEquals(new BigDecimal("28800"), response.gstAmount());
         assertEquals(new BigDecimal("188800"), response.amount());
-        assertEquals(new BigDecimal("18880"), response.commissionAmount());
+        assertEquals(new BigDecimal("18880.00"), response.commissionAmount());
     }
 
     @Test
@@ -363,7 +363,7 @@ class BookingServiceTest {
         BookingResponse response = bookingService.create(withCommission);
 
         assertEquals(new BigDecimal("188800"), response.amount());
-        assertEquals(new BigDecimal("18880"), response.commissionAmount());
+        assertEquals(new BigDecimal("18880.00"), response.commissionAmount());
     }
 
     @Test
