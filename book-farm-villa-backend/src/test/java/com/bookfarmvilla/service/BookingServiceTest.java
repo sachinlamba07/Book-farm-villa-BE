@@ -4,6 +4,7 @@ import com.bookfarmvilla.dto.request.BookingLineItemRequest;
 import com.bookfarmvilla.dto.request.BookingRequest;
 import com.bookfarmvilla.dto.response.BookingResponse;
 import com.bookfarmvilla.entity.Booking;
+import com.bookfarmvilla.entity.Property;
 import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
@@ -26,6 +27,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import java.util.Optional;
 
 @ExtendWith(MockitoExtension.class)
 class BookingServiceTest {
@@ -84,6 +86,142 @@ class BookingServiceTest {
         verify(bookingRepository, never()).save(any(Booking.class));
         verify(invoiceNumberService, never()).nextInvoiceNumber();
         verify(bookingNumberService, never()).nextBookingNumber();
+    }
+
+    @Test
+    void createWithZeroGstAutoAddsGstAbove7500PerDay() {
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(invoiceNumberService.nextInvoiceNumber()).thenReturn("BFV-2026-1104-00002");
+        when(bookingNumberService.nextBookingNumber()).thenReturn("BFV-202610-00002");
+
+        // Admin Add Booking screenshot shape: venue charge Rs 10,000,
+        // GST Amount left 0. GST must come as 18% extra, not stay 0.
+        BookingResponse response = bookingService.create(adminRequest(
+                null, PropertyType.HOLIDAY_HOME, "10000", "0", "10000",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 31)));
+
+        assertEquals(new BigDecimal("1800"), response.gstAmount());
+        assertEquals(new BigDecimal("11800"), response.amount());
+    }
+
+    @Test
+    void createWithZeroGstAutoAddsFivePercentAtOrBelow7500PerDay() {
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(invoiceNumberService.nextInvoiceNumber()).thenReturn("BFV-2026-1104-00003");
+        when(bookingNumberService.nextBookingNumber()).thenReturn("BFV-202610-00003");
+
+        BookingResponse response = bookingService.create(adminRequest(
+                null, PropertyType.FARMHOUSE, "6000", "0", "6000",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 31)));
+
+        assertEquals(new BigDecimal("300"), response.gstAmount());
+        assertEquals(new BigDecimal("6300"), response.amount());
+    }
+
+    @Test
+    void createWithZeroGstUsesPerDayThresholdForMultiDayStay() {
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(invoiceNumberService.nextInvoiceNumber()).thenReturn("BFV-2026-1104-00004");
+        when(bookingNumberService.nextBookingNumber()).thenReturn("BFV-202610-00004");
+
+        // Rs 14,000 for 2 days = Rs 7,000/day, so 5%, not 18%.
+        BookingResponse response = bookingService.create(adminRequest(
+                null, PropertyType.VILLA, "14000", "0", "14000",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 1)));
+
+        assertEquals(new BigDecimal("700"), response.gstAmount());
+        assertEquals(new BigDecimal("14700"), response.amount());
+    }
+
+    @Test
+    void createWeddingLawnWithZeroGstAutoAddsEighteenPercent() {
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(invoiceNumberService.nextInvoiceNumber()).thenReturn("BFV-2026-1104-00005");
+        when(bookingNumberService.nextBookingNumber()).thenReturn("BFV-202610-00005");
+
+        BookingResponse response = bookingService.create(adminRequest(
+                null, PropertyType.WEDDING_LAWN, "5000", "0", "5000",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 31)));
+
+        assertEquals(new BigDecimal("900"), response.gstAmount());
+        assertEquals(new BigDecimal("5900"), response.amount());
+    }
+
+    @Test
+    void createWithLinkedPropertyUsesPropertyGstRule() {
+        Property property = new Property();
+        property.setTitle("HH 1");
+        property.setType(PropertyType.HOLIDAY_HOME);
+        property.setPricePerPlate(false);
+        when(propertyRepository.findById("property-1")).thenReturn(Optional.of(property));
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(invoiceNumberService.nextInvoiceNumber()).thenReturn("BFV-2026-1104-00006");
+        when(bookingNumberService.nextBookingNumber()).thenReturn("BFV-202610-00006");
+
+        BookingResponse response = bookingService.create(adminRequest(
+                "property-1", PropertyType.HOLIDAY_HOME, "10000", "0", "10000",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 31)));
+
+        assertEquals(new BigDecimal("1800"), response.gstAmount());
+        assertEquals(new BigDecimal("11800"), response.amount());
+    }
+
+    @Test
+    void updateWithZeroGstDoesNotChangeOldBookingTotal() {
+        Booking existing = new Booking();
+        existing.setId("booking-old");
+        existing.setInvoiceNumber("BFV-2026-1104-00007");
+        existing.setBookingNumber("BFV-202610-00007");
+        when(bookingRepository.findById("booking-old")).thenReturn(Optional.of(existing));
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        BookingResponse response = bookingService.update("booking-old", adminRequest(
+                null, PropertyType.HOLIDAY_HOME, "10000", "0", "10000",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2026, 12, 31)));
+
+        assertEquals(new BigDecimal("0"), response.gstAmount());
+        assertEquals(new BigDecimal("10000"), response.amount());
+    }
+
+    private BookingRequest adminRequest(String propertyId, PropertyType listingType,
+                                        String subtotal, String gst, String amount,
+                                        LocalDate checkIn, LocalDate checkOut) {
+        return new BookingRequest(
+                "booking-admin",
+                "Guest Name",
+                null,
+                null,
+                propertyId,
+                listingType,
+                LocalDate.of(2026, 12, 29),
+                checkIn,
+                checkOut,
+                LocalTime.of(14, 0),
+                LocalTime.of(11, 0),
+                null,
+                null,
+                null,
+                List.of(new BookingLineItemRequest(
+                        "Venue Charge", "1",
+                        new BigDecimal(subtotal), new BigDecimal(subtotal))),
+                new BigDecimal(amount),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                new BigDecimal(gst),
+                null,
+                null,
+                null,
+                BookingStatus.PENDING,
+                PaymentStatus.UNPAID
+        );
     }
 
     private BookingRequest request(BigDecimal amount) {

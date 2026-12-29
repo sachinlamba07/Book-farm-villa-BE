@@ -15,6 +15,7 @@ import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.BookingRepository;
 import com.bookfarmvilla.repository.BookingSpecifications;
 import com.bookfarmvilla.repository.PropertyRepository;
+import com.bookfarmvilla.util.PropertyPricing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -24,7 +25,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
@@ -91,7 +94,7 @@ public class BookingService {
     public BookingResponse create(BookingRequest request) {
         Booking booking = new Booking();
         booking.setId(request.id());
-        applyRequest(booking, request);
+        applyRequest(booking, request, true);
         booking.setInvoiceNumber(invoiceNumberService.nextInvoiceNumber());
         booking.setBookingNumber(bookingNumberService.nextBookingNumber());
         Booking saved = bookingRepository.save(booking);
@@ -102,7 +105,7 @@ public class BookingService {
     @Transactional
     public BookingResponse update(String id, BookingRequest request) {
         Booking booking = getOrThrow(id);
-        applyRequest(booking, request);
+        applyRequest(booking, request, false);
         if (booking.getInvoiceNumber() == null || booking.getInvoiceNumber().isBlank()) {
             booking.setInvoiceNumber(invoiceNumberService.nextInvoiceNumber());
         }
@@ -180,7 +183,7 @@ public class BookingService {
         return toResponse(saved);
     }
 
-    private void applyRequest(Booking booking, BookingRequest request) {
+    private void applyRequest(Booking booking, BookingRequest request, boolean autoGst) {
         booking.setCustomerName(request.customerName());
         booking.setCustomerPhone(request.customerPhone());
         booking.setCustomerEmail(request.customerEmail());
@@ -194,7 +197,39 @@ public class BookingService {
         booking.setPlaceOfSupply(blankToNull(request.placeOfSupply()));
         booking.getLineItems().clear();
         booking.getLineItems().addAll(toLineItems(request.lineItems()));
-        booking.setAmount(request.amount());
+
+        Property property = null;
+        if (request.propertyId() != null && !request.propertyId().isBlank()) {
+            property = propertyRepository.findById(request.propertyId())
+                    .orElseThrow(() -> ResourceNotFoundException.of("Property", request.propertyId()));
+        }
+        booking.setProperty(property);
+
+        // Admin Add Booking: the form sends GST Amount 0 when the team
+        // does not type it, and the booking used to save with no GST at
+        // all (customer total without GST). On create, a blank/zero GST
+        // is filled with the same rule as app/website bookings (stay
+        // Rs 7,500/day or less 5%, above 18%, wedding lawn/per-plate
+        // 18%, GST extra on the service subtotal, discount after GST)
+        // and the total is corrected to subtotal - discount + GST.
+        // A GST amount typed by the team is kept as-is. Edits never
+        // auto-add GST, so an old booking's saved total is not changed
+        // behind the team's back.
+        BigDecimal discount = request.discountAmount() != null
+                ? request.discountAmount() : BigDecimal.ZERO;
+        BigDecimal gst = request.gstAmount() != null ? request.gstAmount() : BigDecimal.ZERO;
+        BigDecimal amount = request.amount();
+        if (autoGst && gst.signum() == 0
+                && request.lineItems() != null && !request.lineItems().isEmpty()) {
+            BigDecimal subtotal = request.lineItems().stream()
+                    .map(BookingLineItemRequest::amount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (subtotal.signum() > 0) {
+                gst = autoGstAmount(request, property, subtotal);
+                amount = subtotal.subtract(discount).add(gst);
+            }
+        }
+        booking.setAmount(amount);
         booking.setAdvanceAmount(request.advanceAmount() != null ? request.advanceAmount() : BigDecimal.ZERO);
         booking.setCommissionPercentage(request.commissionPercentage() != null
                 ? request.commissionPercentage()
@@ -202,8 +237,8 @@ public class BookingService {
         booking.setCommissionAmount(request.commissionAmount() != null
                 ? request.commissionAmount()
                 : BigDecimal.ZERO);
-        booking.setDiscountAmount(request.discountAmount() != null ? request.discountAmount() : BigDecimal.ZERO);
-        booking.setGstAmount(request.gstAmount() != null ? request.gstAmount() : BigDecimal.ZERO);
+        booking.setDiscountAmount(discount);
+        booking.setGstAmount(gst);
         booking.setPaymentMode(blankToNull(request.paymentMode()));
         booking.setTransactionReference(blankToNull(request.transactionReference()));
         booking.setNotes(blankToNull(request.notes()));
@@ -211,15 +246,27 @@ public class BookingService {
         booking.setPaymentStatus(request.paymentStatus() != null ? request.paymentStatus() : PaymentStatus.UNPAID);
 
         validateBookingDates(request);
-        validateAmountBreakdown(request);
+        validateAmountBreakdown(request, gst, amount);
+    }
 
-        if (request.propertyId() != null && !request.propertyId().isBlank()) {
-            Property property = propertyRepository.findById(request.propertyId())
-                    .orElseThrow(() -> ResourceNotFoundException.of("Property", request.propertyId()));
-            booking.setProperty(property);
-        } else {
-            booking.setProperty(null);
+    /** Same GST rule as app/website bookings (see PropertyPricing). */
+    private BigDecimal autoGstAmount(BookingRequest request, Property property, BigDecimal subtotal) {
+        long days = 1;
+        if (request.checkInDate() != null && request.checkOutDate() != null) {
+            days = Math.max(1, ChronoUnit.DAYS.between(request.checkInDate(), request.checkOutDate()));
         }
+        if (property != null) {
+            return PropertyPricing.gstAmount(property, subtotal, days);
+        }
+        int rate;
+        if (request.listingType().canonical() == PropertyType.WEDDING_LAWN) {
+            rate = 18;
+        } else {
+            BigDecimal perDay = subtotal.divide(BigDecimal.valueOf(days), 2, RoundingMode.HALF_UP);
+            rate = perDay.compareTo(new BigDecimal("7500")) <= 0 ? 5 : 18;
+        }
+        return subtotal.multiply(BigDecimal.valueOf(rate))
+                .divide(new BigDecimal("100"), 0, RoundingMode.HALF_UP);
     }
 
     private Booking getOrThrow(String id) {
@@ -296,7 +343,7 @@ public class BookingService {
         }
     }
 
-    private void validateAmountBreakdown(BookingRequest request) {
+    private void validateAmountBreakdown(BookingRequest request, BigDecimal gst, BigDecimal amount) {
         if (request.lineItems() == null || request.lineItems().isEmpty()) {
             return;
         }
@@ -304,10 +351,9 @@ public class BookingService {
                 .map(BookingLineItemRequest::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal discount = request.discountAmount() != null ? request.discountAmount() : BigDecimal.ZERO;
-        BigDecimal gst = request.gstAmount() != null ? request.gstAmount() : BigDecimal.ZERO;
         BigDecimal expectedTotal = subtotal.subtract(discount).add(gst);
-        if (discount.compareTo(subtotal) > 0 || expectedTotal.signum() < 0 || request.amount() == null
-                || expectedTotal.compareTo(request.amount()) != 0) {
+        if (discount.compareTo(subtotal) > 0 || expectedTotal.signum() < 0 || amount == null
+                || expectedTotal.compareTo(amount) != 0) {
             throw new IllegalArgumentException(
                     "Total amount must equal service subtotal minus discount plus GST.");
         }
