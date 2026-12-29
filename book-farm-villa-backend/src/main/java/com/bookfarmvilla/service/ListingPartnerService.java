@@ -127,7 +127,7 @@ public class ListingPartnerService {
         DecodedImage aadhaarBack = decodeImage(request.aadhaarBackImage(), "Aadhaar Card Back photo");
         DecodedImage profile = decodeImage(request.profilePhoto(), "Profile photo");
         DecodedImage police = decodePdf(request.policeVerificationImage(), "Police Verification");
-        return createListingPartner(request, "WAITING", aadhaar, aadhaarBack, profile, police);
+        return createListingPartner(request, "WAITING", aadhaar, aadhaarBack, profile, police, true);
     }
 
     @Transactional
@@ -142,28 +142,46 @@ public class ListingPartnerService {
         DecodedImage police = request.policeVerificationImage() == null
                 || request.policeVerificationImage().isBlank()
                 ? null : decodePdf(request.policeVerificationImage(), "Police Verification");
-        return createListingPartner(request, "APPROVED", aadhaar, aadhaarBack, profile, police);
+        return createListingPartner(request, "APPROVED", aadhaar, aadhaarBack, profile, police, false);
     }
 
     private ListingPartnerAccountResponse createListingPartner(
             CreateListingPartnerRequest request, String approvalStatus,
             DecodedImage aadhaar, DecodedImage aadhaarBack,
-            DecodedImage profile, DecodedImage police) {
+            DecodedImage profile, DecodedImage police, boolean publicSignUp) {
         String email = request.email().trim().toLowerCase();
         String mobile = MobileAuthService.normalizePhone(request.mobile());
-        // Same mobile may already be a customer/partner (GUEST) account:
-        // upgrade that same account in place so customer login, bookings
-        // and partner properties keep working on the same number/id.
         User existingByMobile = userRepository.findByPhone(mobile).orElse(null);
-        if (existingByMobile != null
-                && (existingByMobile.getRole() != Role.GUEST || existingByMobile.isAccountClosed())) {
-            throw new DuplicateResourceException("An account with this mobile already exists");
-        }
         User existingByEmail = userRepository.findByEmail(email).orElse(null);
-        if (existingByEmail != null && existingByEmail != existingByMobile) {
-            throw new DuplicateResourceException("An account with this email already exists");
+        // Rejected applicant may apply again with the same email/mobile:
+        // update that same record back to WAITING with the new details
+        // and documents. Approved or waiting applicants cannot apply
+        // again. A closed account stays blocked (admin closed it).
+        User reapplying = null;
+        if (publicSignUp) {
+            if (isRejectedListingPartner(existingByMobile)
+                    && (existingByEmail == null || existingByEmail == existingByMobile)) {
+                reapplying = existingByMobile;
+            } else if (isRejectedListingPartner(existingByEmail) && existingByMobile == null) {
+                reapplying = existingByEmail;
+            }
         }
-        User user = existingByMobile != null ? existingByMobile : new User();
+        if (reapplying == null) {
+            // Same mobile may already be a customer/partner (GUEST)
+            // account: upgrade that same account in place so customer
+            // login, bookings and partner properties keep working on
+            // the same number/id.
+            if (existingByMobile != null
+                    && (existingByMobile.getRole() != Role.GUEST
+                            || existingByMobile.isAccountClosed())) {
+                throw new DuplicateResourceException(duplicateMessage(existingByMobile, "mobile"));
+            }
+            if (existingByEmail != null && existingByEmail != existingByMobile) {
+                throw new DuplicateResourceException(duplicateMessage(existingByEmail, "email"));
+            }
+        }
+        User user = reapplying != null ? reapplying
+                : existingByMobile != null ? existingByMobile : new User();
         user.setName(request.name().trim());
         user.setEmail(email);
         user.setPhone(mobile);
@@ -189,6 +207,31 @@ public class ListingPartnerService {
             user.setListingPoliceVerificationContentType(police.contentType());
         }
         return toAccountResponse(userRepository.save(user));
+    }
+
+    private static boolean isRejectedListingPartner(User user) {
+        return user != null
+                && user.getRole() == Role.LISTING_PARTNER
+                && "REJECTED".equals(user.getListingApprovalStatus())
+                && !user.isAccountClosed();
+    }
+
+    /** Clear English reason a duplicate sign-up is blocked. */
+    private static String duplicateMessage(User existing, String field) {
+        if (existing.isAccountClosed()) {
+            return "This account is closed. Please contact BookFarmVilla support.";
+        }
+        if (existing.getRole() == Role.LISTING_PARTNER) {
+            if ("WAITING".equals(existing.getListingApprovalStatus())) {
+                return "Your application is already waiting for approval."
+                        + " Please wait for the BookFarmVilla team to review it.";
+            }
+            if ("APPROVED".equals(existing.getListingApprovalStatus())) {
+                return "This account is already approved. Please log in instead.";
+            }
+        }
+        return "An account with this " + field + " already exists."
+                + " Please log in or contact BookFarmVilla support.";
     }
 
     @Transactional(readOnly = true)

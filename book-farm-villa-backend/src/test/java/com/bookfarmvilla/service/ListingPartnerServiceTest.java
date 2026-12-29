@@ -256,6 +256,76 @@ class ListingPartnerServiceTest {
     }
 
     @Test
+    void rejectedApplicantCanApplyAgainWithSameEmailAndMobile() {
+        User rejected = listingPartner(false);
+        rejected.setListingApprovalStatus("REJECTED");
+        rejected.setFailedLoginAttempts(3);
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.of(rejected));
+        when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.of(rejected));
+        when(passwordEncoder.encode("secret123")).thenReturn("new-hash");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ListingPartnerAccountResponse response = service.signUp(
+                new CreateListingPartnerRequest("Lister Again", "lister@example.com", "9812345678",
+                        "secret123", JPEG, JPEG, PNG, PDF));
+
+        // Same record back to WAITING with new documents, not a duplicate.
+        assertEquals(LISTING_PARTNER_ID, response.id());
+        assertEquals("WAITING", response.approvalStatus());
+        assertTrue(response.waiting());
+        assertFalse(response.active());
+        assertTrue(response.aadhaarUploaded());
+        assertTrue(response.aadhaarBackUploaded());
+        assertTrue(response.policeVerificationUploaded());
+        assertEquals("new-hash", rejected.getPasswordHash());
+        assertEquals(0, rejected.getFailedLoginAttempts());
+    }
+
+    @Test
+    void rejectedApplicantCanApplyAgainWithSameEmailAndNewMobile() {
+        User rejected = listingPartner(false);
+        rejected.setListingApprovalStatus("REJECTED");
+        when(userRepository.findByPhone("9899999999")).thenReturn(Optional.empty());
+        when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.of(rejected));
+        when(passwordEncoder.encode("secret123")).thenReturn("new-hash");
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ListingPartnerAccountResponse response = service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9899999999",
+                        "secret123", JPEG, JPEG, PNG, PDF));
+
+        assertEquals(LISTING_PARTNER_ID, response.id());
+        assertEquals("WAITING", response.approvalStatus());
+        assertEquals("9899999999", response.mobile());
+    }
+
+    @Test
+    void approvedAndWaitingApplicantsCannotApplyAgain() {
+        User approved = listingPartner(false);
+        approved.setListingApprovalStatus("APPROVED");
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.of(approved));
+        when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.of(approved));
+
+        DuplicateResourceException approvedError = assertThrows(DuplicateResourceException.class,
+                () -> service.signUp(new CreateListingPartnerRequest(
+                        "Lister", "lister@example.com", "9812345678", "secret123",
+                        JPEG, JPEG, PNG, PDF)));
+        assertTrue(approvedError.getMessage().contains("already approved"));
+
+        User waiting = listingPartner(false);
+        waiting.setListingApprovalStatus("WAITING");
+        when(userRepository.findByPhone("9812345678")).thenReturn(Optional.of(waiting));
+        when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.of(waiting));
+
+        DuplicateResourceException waitingError = assertThrows(DuplicateResourceException.class,
+                () -> service.signUp(new CreateListingPartnerRequest(
+                        "Lister", "lister@example.com", "9812345678", "secret123",
+                        JPEG, JPEG, PNG, PDF)));
+        assertTrue(waitingError.getMessage().contains("already waiting for approval"));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     void closeAndActivateToggleAccountClosed() {
         User user = listingPartner(false);
         when(userRepository.findById(LISTING_PARTNER_ID)).thenReturn(Optional.of(user));
