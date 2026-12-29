@@ -127,9 +127,15 @@ class BookingServiceTest {
         when(invoiceNumberService.nextInvoiceNumber()).thenReturn("BFV-2026-1104-00004");
         when(bookingNumberService.nextBookingNumber()).thenReturn("BFV-202610-00004");
 
-        // Rs 14,000 for 2 days = Rs 7,000/day, so 5%, not 18%.
-        BookingResponse response = bookingService.create(adminRequest(
-                null, PropertyType.VILLA, "14000", "0", "14000",
+        // Rs 14,000 for 2 days = Rs 7,000/day, so 5%, not 18%. The
+        // Venue Charge line already carries both days (quantity 2,
+        // amount Rs 14,000), so it must not be expanded again.
+        BookingResponse response = bookingService.create(adminRequestWithItems(
+                null, PropertyType.VILLA,
+                List.of(new BookingLineItemRequest(
+                        "Venue Charge", "2",
+                        new BigDecimal("7000"), new BigDecimal("14000"))),
+                "0", "14000",
                 LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 1)));
 
         assertEquals(new BigDecimal("700"), response.gstAmount());
@@ -172,6 +178,99 @@ class BookingServiceTest {
     }
 
     @Test
+    void createMultiDayExpandsOneDayVenueChargeByDays() {
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(invoiceNumberService.nextInvoiceNumber()).thenReturn("BFV-2026-1104-00008");
+        when(bookingNumberService.nextBookingNumber()).thenReturn("BFV-202610-00008");
+
+        // Admin screenshot shape: check-in 30 Dec, check-out 15 Jan
+        // (16 nights), Venue Charge Rs 10,000 quantity 1. The saved
+        // price must be 16 days: Rs 1,60,000 + GST 18% Rs 28,800.
+        BookingResponse response = bookingService.create(adminRequestWithItems(
+                null, PropertyType.HOLIDAY_HOME,
+                List.of(new BookingLineItemRequest(
+                        "HH 1 - Venue Charge", "1",
+                        new BigDecimal("10000"), new BigDecimal("10000"))),
+                "0", "10000",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 15)));
+
+        assertEquals("16", response.lineItems().get(0).quantity());
+        assertEquals(new BigDecimal("160000"), response.lineItems().get(0).amount());
+        assertEquals(new BigDecimal("28800"), response.gstAmount());
+        assertEquals(new BigDecimal("188800"), response.amount());
+    }
+
+    @Test
+    void createMultiDayDoesNotMultiplyAddOnServices() {
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(invoiceNumberService.nextInvoiceNumber()).thenReturn("BFV-2026-1104-00009");
+        when(bookingNumberService.nextBookingNumber()).thenReturn("BFV-202610-00009");
+
+        // 3 days venue Rs 10,000/day + one-time catering Rs 5,000:
+        // subtotal Rs 35,000, catering stays Rs 5,000.
+        BookingResponse response = bookingService.create(adminRequestWithItems(
+                null, PropertyType.FARMHOUSE,
+                List.of(
+                        new BookingLineItemRequest(
+                                "Farmhouse 1330 - Venue Charge", "1",
+                                new BigDecimal("10000"), new BigDecimal("10000")),
+                        new BookingLineItemRequest(
+                                "Catering", "1",
+                                new BigDecimal("5000"), new BigDecimal("5000"))),
+                "0", "15000",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 2)));
+
+        assertEquals(new BigDecimal("30000"), response.lineItems().get(0).amount());
+        assertEquals(new BigDecimal("5000"), response.lineItems().get(1).amount());
+        assertEquals(new BigDecimal("6300"), response.gstAmount());
+        assertEquals(new BigDecimal("41300"), response.amount());
+    }
+
+    @Test
+    void createMultiDayWithFullStayAmountDoesNotExpandAgain() {
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(invoiceNumberService.nextInvoiceNumber()).thenReturn("BFV-2026-1104-00010");
+        when(bookingNumberService.nextBookingNumber()).thenReturn("BFV-202610-00010");
+
+        // Frontend already sent quantity 16 and the full-stay amount:
+        // backend must not multiply a second time.
+        BookingResponse response = bookingService.create(adminRequestWithItems(
+                null, PropertyType.HOLIDAY_HOME,
+                List.of(new BookingLineItemRequest(
+                        "HH 1 - Venue Charge", "16",
+                        new BigDecimal("10000"), new BigDecimal("160000"))),
+                "0", "160000",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 15)));
+
+        assertEquals("16", response.lineItems().get(0).quantity());
+        assertEquals(new BigDecimal("160000"), response.lineItems().get(0).amount());
+        assertEquals(new BigDecimal("28800"), response.gstAmount());
+        assertEquals(new BigDecimal("188800"), response.amount());
+    }
+
+    @Test
+    void updateMultiDayDoesNotExpandOldBookingPrice() {
+        Booking existing = new Booking();
+        existing.setId("booking-old-days");
+        existing.setInvoiceNumber("BFV-2026-1104-00011");
+        existing.setBookingNumber("BFV-202610-00011");
+        when(bookingRepository.findById("booking-old-days")).thenReturn(Optional.of(existing));
+        when(bookingRepository.save(any(Booking.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        BookingResponse response = bookingService.update("booking-old-days", adminRequest(
+                null, PropertyType.HOLIDAY_HOME, "10000", "1800", "11800",
+                LocalDate.of(2026, 12, 30), LocalDate.of(2027, 1, 15)));
+
+        assertEquals("1", response.lineItems().get(0).quantity());
+        assertEquals(new BigDecimal("10000"), response.lineItems().get(0).amount());
+        assertEquals(new BigDecimal("11800"), response.amount());
+    }
+
+    @Test
     void updateWithZeroGstDoesNotChangeOldBookingTotal() {
         Booking existing = new Booking();
         existing.setId("booking-old");
@@ -192,6 +291,17 @@ class BookingServiceTest {
     private BookingRequest adminRequest(String propertyId, PropertyType listingType,
                                         String subtotal, String gst, String amount,
                                         LocalDate checkIn, LocalDate checkOut) {
+        return adminRequestWithItems(propertyId, listingType,
+                List.of(new BookingLineItemRequest(
+                        "Venue Charge", "1",
+                        new BigDecimal(subtotal), new BigDecimal(subtotal))),
+                gst, amount, checkIn, checkOut);
+    }
+
+    private BookingRequest adminRequestWithItems(String propertyId, PropertyType listingType,
+                                                 List<BookingLineItemRequest> lineItems,
+                                                 String gst, String amount,
+                                                 LocalDate checkIn, LocalDate checkOut) {
         return new BookingRequest(
                 "booking-admin",
                 "Guest Name",
@@ -207,9 +317,7 @@ class BookingServiceTest {
                 null,
                 null,
                 null,
-                List.of(new BookingLineItemRequest(
-                        "Venue Charge", "1",
-                        new BigDecimal(subtotal), new BigDecimal(subtotal))),
+                lineItems,
                 new BigDecimal(amount),
                 BigDecimal.ZERO,
                 BigDecimal.ZERO,

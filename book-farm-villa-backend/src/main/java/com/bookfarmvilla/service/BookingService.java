@@ -28,6 +28,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -183,7 +184,7 @@ public class BookingService {
         return toResponse(saved);
     }
 
-    private void applyRequest(Booking booking, BookingRequest request, boolean autoGst) {
+    private void applyRequest(Booking booking, BookingRequest request, boolean createBooking) {
         booking.setCustomerName(request.customerName());
         booking.setCustomerPhone(request.customerPhone());
         booking.setCustomerEmail(request.customerEmail());
@@ -195,8 +196,11 @@ public class BookingService {
         booking.setEndTime(request.endTime());
         booking.setGstin(blankToNull(request.gstin()));
         booking.setPlaceOfSupply(blankToNull(request.placeOfSupply()));
+        List<BookingLineItemRequest> effectiveLineItems = createBooking
+                ? expandVenueChargeForDays(request)
+                : request.lineItems();
         booking.getLineItems().clear();
-        booking.getLineItems().addAll(toLineItems(request.lineItems()));
+        booking.getLineItems().addAll(toLineItems(effectiveLineItems));
 
         Property property = null;
         if (request.propertyId() != null && !request.propertyId().isBlank()) {
@@ -212,20 +216,25 @@ public class BookingService {
         // Rs 7,500/day or less 5%, above 18%, wedding lawn/per-plate
         // 18%, GST extra on the service subtotal, discount after GST)
         // and the total is corrected to subtotal - discount + GST.
-        // A GST amount typed by the team is kept as-is. Edits never
-        // auto-add GST, so an old booking's saved total is not changed
-        // behind the team's back.
+        // A GST amount typed by the team is kept as-is. The same create
+        // guard expands a one-day Venue Charge line over the booking
+        // days (see expandVenueChargeForDays), so the saved subtotal,
+        // GST and total all use the full stay price. Edits never
+        // auto-change price or GST, so an old booking's saved total is
+        // not changed behind the team's back.
         BigDecimal discount = request.discountAmount() != null
                 ? request.discountAmount() : BigDecimal.ZERO;
         BigDecimal gst = request.gstAmount() != null ? request.gstAmount() : BigDecimal.ZERO;
         BigDecimal amount = request.amount();
-        if (autoGst && gst.signum() == 0
-                && request.lineItems() != null && !request.lineItems().isEmpty()) {
-            BigDecimal subtotal = request.lineItems().stream()
+        if (createBooking && effectiveLineItems != null && !effectiveLineItems.isEmpty()) {
+            BigDecimal subtotal = effectiveLineItems.stream()
                     .map(BookingLineItemRequest::amount)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
-            if (subtotal.signum() > 0) {
-                gst = autoGstAmount(request, property, subtotal);
+            boolean venueChargeExpanded = !effectiveLineItems.equals(request.lineItems());
+            if (subtotal.signum() > 0 && (gst.signum() == 0 || venueChargeExpanded)) {
+                if (gst.signum() == 0) {
+                    gst = autoGstAmount(request, property, subtotal);
+                }
                 amount = subtotal.subtract(discount).add(gst);
             }
         }
@@ -246,15 +255,67 @@ public class BookingService {
         booking.setPaymentStatus(request.paymentStatus() != null ? request.paymentStatus() : PaymentStatus.UNPAID);
 
         validateBookingDates(request);
-        validateAmountBreakdown(request, gst, amount);
+        validateAmountBreakdown(effectiveLineItems, discount, gst, amount);
+    }
+
+    /**
+     * Admin Add Booking auto-fills the Venue Charge line with the
+     * property's one-day price and quantity 1. When the team picks a
+     * multi-day stay, the form did not multiply that line by the days,
+     * so a 16-night booking saved at the one-day price. On create, a
+     * Venue Charge line that still carries exactly one day's price
+     * (quantity 1, amount = rate) is expanded to quantity = days and
+     * amount = rate x days. Add-on services are never multiplied, a
+     * line already carrying the full-stay amount is left alone, and
+     * edits never reach this method, so old bookings cannot change.
+     */
+    private List<BookingLineItemRequest> expandVenueChargeForDays(BookingRequest request) {
+        List<BookingLineItemRequest> lineItems = request.lineItems();
+        long days = bookingDays(request);
+        if (lineItems == null || lineItems.isEmpty() || days <= 1) {
+            return lineItems;
+        }
+        List<BookingLineItemRequest> expanded = new ArrayList<>(lineItems.size());
+        boolean venueChargeDone = false;
+        for (BookingLineItemRequest item : lineItems) {
+            if (!venueChargeDone && isOneDayVenueCharge(item, days)) {
+                expanded.add(new BookingLineItemRequest(
+                        item.description(),
+                        String.valueOf(days),
+                        item.rate(),
+                        item.rate().multiply(BigDecimal.valueOf(days))));
+                venueChargeDone = true;
+            } else {
+                expanded.add(item);
+            }
+        }
+        return expanded;
+    }
+
+    private boolean isOneDayVenueCharge(BookingLineItemRequest item, long days) {
+        if (item.description() == null || item.rate() == null || item.amount() == null
+                || item.rate().signum() <= 0
+                || item.amount().compareTo(item.rate()) != 0) {
+            return false;
+        }
+        if (!item.description().trim().matches("(?i).*\\bvenue charges?")) {
+            return false;
+        }
+        String quantity = item.quantity() == null ? "" : item.quantity().trim();
+        return quantity.matches("(?i)1(?:\\.0+)?(?:\\s*days?)?")
+                || quantity.equals(String.valueOf(days));
+    }
+
+    private long bookingDays(BookingRequest request) {
+        if (request.checkInDate() == null || request.checkOutDate() == null) {
+            return 1;
+        }
+        return Math.max(1, ChronoUnit.DAYS.between(request.checkInDate(), request.checkOutDate()));
     }
 
     /** Same GST rule as app/website bookings (see PropertyPricing). */
     private BigDecimal autoGstAmount(BookingRequest request, Property property, BigDecimal subtotal) {
-        long days = 1;
-        if (request.checkInDate() != null && request.checkOutDate() != null) {
-            days = Math.max(1, ChronoUnit.DAYS.between(request.checkInDate(), request.checkOutDate()));
-        }
+        long days = bookingDays(request);
         if (property != null) {
             return PropertyPricing.gstAmount(property, subtotal, days);
         }
@@ -343,14 +404,14 @@ public class BookingService {
         }
     }
 
-    private void validateAmountBreakdown(BookingRequest request, BigDecimal gst, BigDecimal amount) {
-        if (request.lineItems() == null || request.lineItems().isEmpty()) {
+    private void validateAmountBreakdown(List<BookingLineItemRequest> lineItems,
+                                         BigDecimal discount, BigDecimal gst, BigDecimal amount) {
+        if (lineItems == null || lineItems.isEmpty()) {
             return;
         }
-        BigDecimal subtotal = request.lineItems().stream()
+        BigDecimal subtotal = lineItems.stream()
                 .map(BookingLineItemRequest::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal discount = request.discountAmount() != null ? request.discountAmount() : BigDecimal.ZERO;
         BigDecimal expectedTotal = subtotal.subtract(discount).add(gst);
         if (discount.compareTo(subtotal) > 0 || expectedTotal.signum() < 0 || amount == null
                 || expectedTotal.compareTo(amount) != 0) {
