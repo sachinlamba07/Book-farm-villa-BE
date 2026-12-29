@@ -65,6 +65,25 @@ public class AdminListingPartnerController {
                 .contentType(MediaType.parseMediaType(image.contentType()))
                 .cacheControl(CacheControl.noStore())
                 .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "sandbox")
+                .header("Referrer-Policy", "no-referrer")
+                .header("Content-Disposition", "inline; filename=\"document\"")
+                .body(image.bytes());
+    }
+
+    /**
+     * Aadhaar card BACK photo. ADMIN-only (class-level), private bytes,
+     * never a public URL; no-store so it is not cached.
+     */
+    @GetMapping("/{id}/aadhaar-back-image")
+    public ResponseEntity<byte[]> aadhaarBackImage(@PathVariable String id) {
+        ListingPartnerService.DecodedImage image = listingPartnerService.aadhaarBackImage(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(image.contentType()))
+                .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "sandbox")
+                .header("Referrer-Policy", "no-referrer")
                 .header("Content-Disposition", "inline; filename=\"document\"")
                 .body(image.bytes());
     }
@@ -81,6 +100,8 @@ public class AdminListingPartnerController {
                 .contentType(MediaType.parseMediaType(image.contentType()))
                 .cacheControl(CacheControl.noStore())
                 .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "sandbox")
+                .header("Referrer-Policy", "no-referrer")
                 .header("Content-Disposition", "inline; filename=\"document\"")
                 .body(image.bytes());
     }

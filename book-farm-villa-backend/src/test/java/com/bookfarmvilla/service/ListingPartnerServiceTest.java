@@ -118,7 +118,7 @@ class ListingPartnerServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ListingPartnerAccountResponse response = service.signUp(
-                new CreateListingPartnerRequest("Lister", "Lister@Example.com", "9812345678", "secret123", JPEG, PNG, JPEG));
+                new CreateListingPartnerRequest("Lister", "Lister@Example.com", "9812345678", "secret123", JPEG, JPEG, PNG, PDF));
 
         assertEquals("WAITING", response.approvalStatus());
         assertTrue(response.waiting());
@@ -130,17 +130,34 @@ class ListingPartnerServiceTest {
     }
 
     @Test
-    void signUpAcceptsPdfForAadhaarAndPoliceVerification() {
+    void signUpAcceptsAadhaarPhotosAndPoliceVerificationPdf() {
         when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.empty());
         when(userRepository.findByPhone("9812345678")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("secret123")).thenReturn("hash");
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ListingPartnerAccountResponse response = service.signUp(
-                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", PDF, PNG, PDF));
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, JPEG, PNG, PDF));
 
         assertTrue(response.aadhaarUploaded());
+        assertTrue(response.aadhaarBackUploaded());
         assertTrue(response.policeVerificationUploaded());
+    }
+
+    @Test
+    void signUpWithoutAadhaarBackIsRejected() {
+        assertThrows(BadRequestException.class, () -> service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678",
+                        "secret123", JPEG, null, PNG, PDF)));
+        // PDF instead of photo for Aadhaar back is also rejected.
+        assertThrows(BadRequestException.class, () -> service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678",
+                        "secret123", JPEG, PDF, PNG, PDF)));
+        // Photo instead of PDF for Police Verification is also rejected.
+        assertThrows(BadRequestException.class, () -> service.signUp(
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678",
+                        "secret123", JPEG, JPEG, PNG, JPEG)));
+        verify(userRepository, never()).save(any());
     }
 
     @Test
@@ -218,7 +235,7 @@ class ListingPartnerServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ListingPartnerAccountResponse response = service.signUp(
-                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, PNG, PDF));
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, JPEG, PNG, PDF));
 
         assertEquals("customer-1", response.id());
         assertEquals(Role.LISTING_PARTNER, response.role());
@@ -234,7 +251,7 @@ class ListingPartnerServiceTest {
         when(userRepository.findByEmail("lister@example.com")).thenReturn(Optional.of(other));
 
         assertThrows(DuplicateResourceException.class, () -> service.signUp(
-                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, PNG, JPEG)));
+                new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678", "secret123", JPEG, JPEG, PNG, PDF)));
         verify(userRepository, never()).save(any());
     }
 
@@ -434,7 +451,7 @@ class ListingPartnerServiceTest {
                         .getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
         assertThrows(BadRequestException.class, () -> service.signUp(
                 new CreateListingPartnerRequest("Lister", "lister@example.com", "9812345678",
-                        "secret123", evilPdf, PNG, JPEG)));
+                        "secret123", JPEG, JPEG, PNG, evilPdf)));
     }
 
     @Test
@@ -446,6 +463,16 @@ class ListingPartnerServiceTest {
                 UploadSecurity.validateCloudinaryImageUrls(
                         java.util.List.of("https://res.cloudinary.com/demo/image/upload/x.svg")));
         UploadSecurity.validateCloudinaryImageUrls(
-                java.util.List.of("https://res.cloudinary.com/demo/image/upload/x.jpg"));
+                java.util.List.of("https://res.cloudinary.com/demo/image/upload/x.jpg"), "demo");
+        // Another Cloudinary account's photo is not ours: reject.
+        assertThrows(BadRequestException.class, () ->
+                UploadSecurity.validateCloudinaryImageUrls(
+                        java.util.List.of("https://res.cloudinary.com/other/image/upload/x.jpg"), "demo"));
+        assertThrows(BadRequestException.class, () ->
+                UploadSecurity.validateCloudinaryImageUrls(
+                        java.util.List.of("https://res.cloudinary.com/demo/image/upload/x.jpg?f=svg"), "demo"));
+        assertThrows(BadRequestException.class, () ->
+                UploadSecurity.validateCloudinaryImageUrls(
+                        java.util.List.of("data:image/svg+xml;base64,PHN2Zz4="), "demo"));
     }
 }

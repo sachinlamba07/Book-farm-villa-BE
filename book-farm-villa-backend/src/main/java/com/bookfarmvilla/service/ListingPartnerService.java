@@ -70,6 +70,9 @@ import java.util.stream.Collectors;
 @Service
 public class ListingPartnerService {
 
+    @org.springframework.beans.factory.annotation.Value("${app.cloudinary.cloud-name:}")
+    private String cloudinaryCloudName;
+
     private final UserRepository userRepository;
     private final PropertyRepository propertyRepository;
     private final BookingRepository bookingRepository;
@@ -120,27 +123,32 @@ public class ListingPartnerService {
     public ListingPartnerAccountResponse signUp(CreateListingPartnerRequest request) {
         // Both photos compulsory on sign-up; server enforces even if an
         // old app version does not send them.
-        DecodedImage aadhaar = decodeDocument(request.aadhaarImage(), "Aadhaar Card");
+        DecodedImage aadhaar = decodeImage(request.aadhaarImage(), "Aadhaar Card Front photo");
+        DecodedImage aadhaarBack = decodeImage(request.aadhaarBackImage(), "Aadhaar Card Back photo");
         DecodedImage profile = decodeImage(request.profilePhoto(), "Profile photo");
-        DecodedImage police = decodeDocument(request.policeVerificationImage(), "Police Verification");
-        return createListingPartner(request, "WAITING", aadhaar, profile, police);
+        DecodedImage police = decodePdf(request.policeVerificationImage(), "Police Verification");
+        return createListingPartner(request, "WAITING", aadhaar, aadhaarBack, profile, police);
     }
 
     @Transactional
     public ListingPartnerAccountResponse createAccount(CreateListingPartnerRequest request) {
         DecodedImage aadhaar = request.aadhaarImage() == null || request.aadhaarImage().isBlank()
-                ? null : decodeDocument(request.aadhaarImage(), "Aadhaar Card");
+                ? null : decodeImage(request.aadhaarImage(), "Aadhaar Card Front photo");
+        DecodedImage aadhaarBack = request.aadhaarBackImage() == null
+                || request.aadhaarBackImage().isBlank()
+                ? null : decodeImage(request.aadhaarBackImage(), "Aadhaar Card Back photo");
         DecodedImage profile = request.profilePhoto() == null || request.profilePhoto().isBlank()
                 ? null : decodeImage(request.profilePhoto(), "Profile photo");
         DecodedImage police = request.policeVerificationImage() == null
                 || request.policeVerificationImage().isBlank()
-                ? null : decodeDocument(request.policeVerificationImage(), "Police Verification");
-        return createListingPartner(request, "APPROVED", aadhaar, profile, police);
+                ? null : decodePdf(request.policeVerificationImage(), "Police Verification");
+        return createListingPartner(request, "APPROVED", aadhaar, aadhaarBack, profile, police);
     }
 
     private ListingPartnerAccountResponse createListingPartner(
             CreateListingPartnerRequest request, String approvalStatus,
-            DecodedImage aadhaar, DecodedImage profile, DecodedImage police) {
+            DecodedImage aadhaar, DecodedImage aadhaarBack,
+            DecodedImage profile, DecodedImage police) {
         String email = request.email().trim().toLowerCase();
         String mobile = MobileAuthService.normalizePhone(request.mobile());
         // Same mobile may already be a customer/partner (GUEST) account:
@@ -167,6 +175,10 @@ public class ListingPartnerService {
         if (aadhaar != null) {
             user.setListingAadhaarImage(aadhaar.bytes());
             user.setListingAadhaarContentType(aadhaar.contentType());
+        }
+        if (aadhaarBack != null) {
+            user.setListingAadhaarBackImage(aadhaarBack.bytes());
+            user.setListingAadhaarBackContentType(aadhaarBack.contentType());
         }
         if (profile != null) {
             user.setListingProfilePhoto(profile.bytes());
@@ -255,6 +267,19 @@ public class ListingPartnerService {
         return new DecodedImage(user.getListingAadhaarImage(), type);
     }
 
+    /** Aadhaar BACK bytes for the ADMIN-only endpoint; never listed. */
+    @Transactional(readOnly = true)
+    public DecodedImage aadhaarBackImage(String id) {
+        User user = findListingPartner(id);
+        if (user.getListingAadhaarBackImage() == null
+                || user.getListingAadhaarBackImage().length == 0) {
+            throw ResourceNotFoundException.of("Aadhaar back image", id);
+        }
+        String type = user.getListingAadhaarBackContentType() == null
+                ? "image/jpeg" : user.getListingAadhaarBackContentType();
+        return new DecodedImage(user.getListingAadhaarBackImage(), type);
+    }
+
     /** Police Verification image bytes for the ADMIN-only endpoint. */
     @Transactional(readOnly = true)
     public DecodedImage policeVerificationImage(String id) {
@@ -293,6 +318,15 @@ public class ListingPartnerService {
     /** Aadhaar / Police Verification: JPEG, PNG or PDF, max 2 MB. */
     static DecodedImage decodeDocument(String value, String label) {
         return decode(value, label, true);
+    }
+
+    /** Police Verification: PDF only. Aadhaar front/back are photos (decodeImage). */
+    static DecodedImage decodePdf(String value, String label) {
+        DecodedImage doc = decode(value, label, true);
+        if (!"application/pdf".equals(doc.contentType())) {
+            throw new BadRequestException(label + " must be a PDF file");
+        }
+        return doc;
     }
 
     /** Validate a data-URI/base64 file, max 2 MB decoded. */
@@ -342,9 +376,27 @@ public class ListingPartnerService {
 
     private static byte[] reencodeJpeg(byte[] bytes, String label) {
         try {
+            // Size check from the header BEFORE full decode, so a tiny
+            // file claiming huge pixels cannot exhaust server memory.
+            try (javax.imageio.stream.ImageInputStream probe =
+                    ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+                java.util.Iterator<javax.imageio.ImageReader> readers =
+                        ImageIO.getImageReaders(probe);
+                if (!readers.hasNext()) {
+                    throw new BadRequestException(label + " is not a valid photo");
+                }
+                javax.imageio.ImageReader reader = readers.next();
+                reader.setInput(probe);
+                int w = reader.getWidth(0);
+                int h = reader.getHeight(0);
+                reader.dispose();
+                if (w <= 0 || h <= 0 || w > 8000 || h > 8000
+                        || (long) w * h > 30_000_000L) {
+                    throw new BadRequestException(label + " is not a valid photo");
+                }
+            }
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
-            if (image == null || image.getWidth() > 8000 || image.getHeight() > 8000
-                    || (long) image.getWidth() * image.getHeight() > 30_000_000L) {
+            if (image == null) {
                 throw new BadRequestException(label + " is not a valid photo");
             }
             BufferedImage rgb = new BufferedImage(
@@ -383,9 +435,19 @@ public class ListingPartnerService {
             throw new BadRequestException(label + " is not a valid PDF file");
         }
         String content = new String(bytes, StandardCharsets.ISO_8859_1);
-        for (String token : new String[]{"/JavaScript", "/OpenAction", "/Launch",
-                "/EmbeddedFile", "/RichMedia"}) {
-            if (content.contains(token)) {
+        // Un-hide obfuscated names like /Java#53cript before scanning.
+        java.util.regex.Matcher hex = java.util.regex.Pattern
+                .compile("#([0-9A-Fa-f]{2})").matcher(content);
+        StringBuilder normalized = new StringBuilder();
+        while (hex.find()) {
+            hex.appendReplacement(normalized, java.util.regex.Matcher.quoteReplacement(
+                    String.valueOf((char) Integer.parseInt(hex.group(1), 16))));
+        }
+        hex.appendTail(normalized);
+        String scan = normalized.toString().toLowerCase();
+        for (String token : new String[]{"/javascript", "/js", "/openaction", "/aa",
+                "/launch", "/embeddedfile", "/richmedia", "/acroform", "/xfa"}) {
+            if (scan.contains(token)) {
                 throw new BadRequestException(label + " PDF is not allowed");
             }
         }
@@ -420,6 +482,8 @@ public class ListingPartnerService {
                 user.getListingApprovalStatus(),
                 "WAITING".equals(user.getListingApprovalStatus()),
                 user.getListingAadhaarImage() != null && user.getListingAadhaarImage().length > 0,
+                user.getListingAadhaarBackImage() != null
+                        && user.getListingAadhaarBackImage().length > 0,
                 user.getListingPoliceVerificationImage() != null
                         && user.getListingPoliceVerificationImage().length > 0,
                 profilePhotoDataUri(user),
@@ -436,7 +500,7 @@ public class ListingPartnerService {
     @Transactional
     public ListingPartnerPropertyResponse submitProperty(String userId, ListingPartnerPropertyRequest request) {
         User submitter = requireActiveListingPartner(userId);
-        UploadSecurity.validateCloudinaryImageUrls(request.imageUrls());
+        UploadSecurity.validateCloudinaryImageUrls(request.imageUrls(), cloudinaryCloudName);
         String ownerMobile = MobileAuthService.normalizePhone(request.ownerMobile());
         String contactMobile = request.contactMobile() == null || request.contactMobile().isBlank()
                 ? ownerMobile

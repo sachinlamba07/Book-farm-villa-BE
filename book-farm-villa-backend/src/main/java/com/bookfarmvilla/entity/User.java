@@ -1,6 +1,7 @@
 package com.bookfarmvilla.entity;
 
 import com.bookfarmvilla.entity.enums.Role;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -29,6 +30,7 @@ public class User extends BaseEntity {
     private String email;
 
     @Column(name = "password_hash", nullable = false)
+    @JsonIgnore
     private String passwordHash;
 
     @Column(name = "failed_login_attempts", nullable = false)
@@ -64,13 +66,23 @@ public class User extends BaseEntity {
      * response; only the ADMIN-only aadhaar-image endpoint serves it.
      */
     @Column(name = "listing_aadhaar_image", columnDefinition = "BYTEA")
+    @JsonIgnore
     private byte[] listingAadhaarImage;
 
     @Column(name = "listing_aadhaar_content_type", length = 50)
     private String listingAadhaarContentType;
 
+    /** Aadhaar card BACK photo. PRIVATE like the front: ADMIN-only endpoint. */
+    @Column(name = "listing_aadhaar_back_image", columnDefinition = "BYTEA")
+    @JsonIgnore
+    private byte[] listingAadhaarBackImage;
+
+    @Column(name = "listing_aadhaar_back_content_type", length = 50)
+    private String listingAadhaarBackContentType;
+
     /** Profile photo from sign-up; admin waiting list + own login only. */
     @Column(name = "listing_profile_photo", columnDefinition = "BYTEA")
+    @JsonIgnore
     private byte[] listingProfilePhoto;
 
     @Column(name = "listing_profile_photo_content_type", length = 50)
@@ -81,6 +93,7 @@ public class User extends BaseEntity {
      * Aadhaar image: database bytes only, ADMIN-only endpoint serves it.
      */
     @Column(name = "listing_police_verification_image", columnDefinition = "BYTEA")
+    @JsonIgnore
     private byte[] listingPoliceVerificationImage;
 
     @Column(name = "listing_police_verification_content_type", length = 50)

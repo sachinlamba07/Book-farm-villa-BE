@@ -58,6 +58,9 @@ import java.util.UUID;
 @Service
 public class MobilePartnerService {
 
+    @org.springframework.beans.factory.annotation.Value("${app.cloudinary.cloud-name:}")
+    private String cloudinaryCloudName;
+
     private final PropertyRepository propertyRepository;
     private final BookingRepository bookingRepository;
     private final UserRepository userRepository;
@@ -307,7 +310,7 @@ public class MobilePartnerService {
 
     private PropertyRequest toPropertyRequest(String title, ListingStatus status,
                                               MobilePartnerPropertyRequest request) {
-        UploadSecurity.validateCloudinaryImageUrls(request.imageUrls());
+        UploadSecurity.validateCloudinaryImageUrls(request.imageUrls(), cloudinaryCloudName);
         return new PropertyRequest(
                 null, null, title, request.originalPropertyName(), request.description(),
                 request.type(), request.address(), request.city(),

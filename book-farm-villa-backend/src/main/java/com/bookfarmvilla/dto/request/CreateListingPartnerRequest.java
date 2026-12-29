@@ -25,13 +25,23 @@ public record CreateListingPartnerRequest(
         @Size(min = 8, message = "Password must be at least 8 characters")
         String password,
 
-        /** Aadhaar card photo (data URI). Compulsory on sign-up. */
+        /** Aadhaar card FRONT photo (data URI, image only). Compulsory on sign-up. */
         String aadhaarImage,
+
+        /** Aadhaar card BACK photo (data URI, image only). Compulsory on sign-up. */
+        String aadhaarBackImage,
 
         /** Profile photo (data URI). Compulsory on sign-up. */
         String profilePhoto,
 
-        /** Police Verification document photo (data URI). Compulsory on sign-up. */
+        /** Police Verification PDF (data URI). Compulsory on sign-up. */
         String policeVerificationImage
 ) {
+    /** Old 7-field shape (admin tools/tests): no Aadhaar back document. */
+    public CreateListingPartnerRequest(String name, String email, String mobile,
+                                       String password, String aadhaarImage,
+                                       String profilePhoto, String policeVerificationImage) {
+        this(name, email, mobile, password, aadhaarImage, null,
+                profilePhoto, policeVerificationImage);
+    }
 }
