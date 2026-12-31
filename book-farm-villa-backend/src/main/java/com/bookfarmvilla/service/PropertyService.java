@@ -127,7 +127,7 @@ public class PropertyService {
                 row.status(), Set.of(), primaryImages == null ? List.of() : primaryImages, averageRating,
                 row.createdAt(), row.modifiedAt(), null,
                 row.weekendPrice(), row.minGuests(), row.extraGuestPrice(),
-                row.pricePerPlate(), row.bedrooms()
+                row.pricePerPlate(), row.bedrooms(), row.weekendUpliftPercentage()
         );
     }
 
@@ -296,6 +296,15 @@ public class PropertyService {
         if (request.capacity() != null && request.capacity() > 0) {
             property.setCapacity(request.capacity());
         }
+        if (Boolean.TRUE.equals(request.clearWeekendUpliftPercentage())) {
+            property.setWeekendUpliftPercentage(null);
+        } else if (request.weekendUpliftPercentage() != null) {
+            if (request.weekendUpliftPercentage().compareTo(java.math.BigDecimal.ZERO) < 0) {
+                throw new BadRequestException("Weekend price increase must be 0 or greater.");
+            }
+            property.setWeekendUpliftPercentage(
+                    request.weekendUpliftPercentage().setScale(2, java.math.RoundingMode.HALF_UP));
+        }
         property.setContactPhone(keepIfBlank(property.getContactPhone(), request.contactPhone()));
         property.setStatus(request.status() != null ? request.status() : ListingStatus.ACTIVE);
         if (property.getStatus() != ListingStatus.REJECTED) {
@@ -396,7 +405,7 @@ public class PropertyService {
                 p.getCapacity(), p.getContactPhone(), p.getStatus(),
                 amenityNames, images, avgRating, p.getCreatedAt(), p.getModifiedAt(),
                 effectiveSale, p.getWeekendPrice(), p.getMinGuests(), p.getExtraGuestPrice(),
-                p.getPricePerPlate(), p.getBedrooms());
+                p.getPricePerPlate(), p.getBedrooms(), p.getWeekendUpliftPercentage());
     }
 
     private PropertyV2Response toV2Response(
@@ -412,7 +421,7 @@ public class PropertyService {
                 response.status(), response.amenities(), response.images(), response.averageRating(),
                 response.createdAt(), response.modifiedAt(), response.flashSale(),
                 response.weekendPrice(), response.minGuests(), response.extraGuestPrice(),
-                response.pricePerPlate(), response.bedrooms());
+                response.pricePerPlate(), response.bedrooms(), response.weekendUpliftPercentage());
     }
 
     private Map<String, EffectiveFlashSaleResponse> resolveEffectiveSales(

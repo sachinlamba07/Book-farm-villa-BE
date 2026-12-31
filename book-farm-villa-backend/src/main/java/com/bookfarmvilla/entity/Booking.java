@@ -114,6 +114,19 @@ public class Booking extends BaseEntity {
     @Column(name = "gst_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal gstAmount = BigDecimal.ZERO;
 
+    /** Immutable peak pricing snapshot columns (nullable for legacy/manual bookings). */
+    @Column(name = "base_total", precision = 12, scale = 2)
+    private BigDecimal baseTotal;
+
+    @Column(name = "peak_uplift_total", precision = 12, scale = 2)
+    private BigDecimal peakUpliftTotal;
+
+    @Column(name = "grand_total", precision = 12, scale = 2)
+    private BigDecimal grandTotal;
+
+    @Column(name = "balance_amount", precision = 12, scale = 2)
+    private BigDecimal balanceAmount;
+
     @Column(name = "payment_mode", length = 40)
     private String paymentMode;
 

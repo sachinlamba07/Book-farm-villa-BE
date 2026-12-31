@@ -59,6 +59,37 @@ public record PropertyRequest(
                 @Size(max = 100, message = "Amenity names must be at most 100 characters") String> amenities,
 
         List<@NotBlank(message = "Image URLs must not be blank")
-                @Size(max = 1024, message = "Image URLs must be at most 1024 characters") String> imageUrls
+                @Size(max = 1024, message = "Image URLs must be at most 1024 characters") String> imageUrls,
+
+        @jakarta.validation.constraints.DecimalMin(value = "0.0", inclusive = true,
+                message = "Weekend price increase must be 0 or greater")
+        java.math.BigDecimal weekendUpliftPercentage,
+
+        Boolean clearWeekendUpliftPercentage
 ) {
+    /** Backward-compatible constructor for callers that do not pass weekend uplift percentage. */
+    public PropertyRequest(
+            String id,
+            String slug,
+            String title,
+            String originalPropertyName,
+            String description,
+            PropertyType type,
+            String address,
+            String city,
+            Double latitude,
+            Double longitude,
+            java.math.BigDecimal startingPrice,
+            java.math.BigDecimal endingPrice,
+            Integer capacity,
+            String contactPhone,
+            ListingStatus status,
+            Set<String> amenityIds,
+            List<String> amenities,
+            List<String> imageUrls
+    ) {
+        this(id, slug, title, originalPropertyName, description, type, address, city,
+                latitude, longitude, startingPrice, endingPrice, capacity, contactPhone,
+                status, amenityIds, amenities, imageUrls, null, null);
+    }
 }

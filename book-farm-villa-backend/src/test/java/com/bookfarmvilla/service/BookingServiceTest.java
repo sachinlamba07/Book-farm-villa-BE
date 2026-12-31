@@ -54,6 +54,9 @@ class BookingServiceTest {
     @Mock
     private PushNotificationService pushNotificationService;
 
+    @Mock
+    private PeakPricingService peakPricingService;
+
     @InjectMocks
     private BookingService bookingService;
 

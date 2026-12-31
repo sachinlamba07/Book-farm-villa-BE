@@ -4,7 +4,9 @@ import com.bookfarmvilla.dto.request.BookingRequest;
 import com.bookfarmvilla.dto.request.BookingLineItemRequest;
 import com.bookfarmvilla.dto.response.BookingLineItemResponse;
 import com.bookfarmvilla.dto.response.BookingResponse;
+import com.bookfarmvilla.dto.response.NightPriceResponse;
 import com.bookfarmvilla.dto.response.PageResponse;
+import com.bookfarmvilla.dto.response.PeakPricingQuoteResponse;
 import com.bookfarmvilla.entity.Booking;
 import com.bookfarmvilla.entity.BookingLineItem;
 import com.bookfarmvilla.entity.Property;
@@ -43,6 +45,7 @@ public class BookingService {
     private final PartnerMoneyService partnerMoneyService;
     private final MobileReferralService mobileReferralService;
     private final PushNotificationService pushNotificationService;
+    private final PeakPricingService peakPricingService;
 
     public BookingService(
             BookingRepository bookingRepository,
@@ -51,7 +54,8 @@ public class BookingService {
             BookingNumberService bookingNumberService,
             PartnerMoneyService partnerMoneyService,
             MobileReferralService mobileReferralService,
-            PushNotificationService pushNotificationService
+            PushNotificationService pushNotificationService,
+            PeakPricingService peakPricingService
     ) {
         this.bookingRepository = bookingRepository;
         this.propertyRepository = propertyRepository;
@@ -60,6 +64,7 @@ public class BookingService {
         this.partnerMoneyService = partnerMoneyService;
         this.mobileReferralService = mobileReferralService;
         this.pushNotificationService = pushNotificationService;
+        this.peakPricingService = peakPricingService;
     }
 
     @Transactional(readOnly = true)
@@ -100,6 +105,33 @@ public class BookingService {
         booking.setBookingNumber(bookingNumberService.nextBookingNumber());
         Booking saved = bookingRepository.save(booking);
         log.info("Created booking id={}, customer='{}'", saved.getId(), saved.getCustomerName());
+        return toResponse(saved);
+    }
+
+    /**
+     * Creates a booking together with its immutable Peak Pricing snapshot.
+     * Later admin changes to global defaults, property overrides, or special rules
+     * never affect this saved snapshot.
+     */
+    @Transactional
+    public BookingResponse createWithPricingSnapshot(BookingRequest request, PeakPricingQuoteResponse quote) {
+        Booking booking = new Booking();
+        booking.setId(request.id());
+        applyRequest(booking, request, true);
+        booking.setBaseTotal(quote.baseTotal());
+        booking.setPeakUpliftTotal(quote.peakUpliftTotal());
+        booking.setGrandTotal(quote.grandTotal());
+        booking.setAmount(quote.grandTotal());
+        booking.setAdvanceAmount(quote.advanceAmount());
+        booking.setBalanceAmount(quote.balanceAmount());
+        booking.setInvoiceNumber(invoiceNumberService.nextInvoiceNumber());
+        booking.setBookingNumber(bookingNumberService.nextBookingNumber());
+        Booking saved = bookingRepository.save(booking);
+        if (peakPricingService != null) {
+            peakPricingService.saveSnapshot(saved, quote);
+        }
+        log.info("Created booking id={} with peak pricing snapshot, grandTotal={}, advance={}",
+                saved.getId(), quote.grandTotal(), quote.advanceAmount());
         return toResponse(saved);
     }
 
@@ -470,6 +502,11 @@ public class BookingService {
                 commissionAmount = percentOf(b.getAmount(), b.getCommissionPercentage());
             }
         }
+        List<NightPriceResponse> priceNights = (peakPricingService != null
+                && b.getId() != null
+                && b.getGrandTotal() != null)
+                ? peakPricingService.getBookingPriceNights(b.getId())
+                : List.of();
         return new BookingResponse(
                 b.getId(),
                 b.getBookingNumber(),
@@ -500,7 +537,12 @@ public class BookingService {
                 b.getStatus(),
                 b.getPaymentStatus(),
                 b.getCreatedAt(),
-                b.getModifiedAt()
+                b.getModifiedAt(),
+                b.getBaseTotal(),
+                b.getPeakUpliftTotal(),
+                b.getGrandTotal(),
+                b.getBalanceAmount(),
+                priceNights
         );
     }
 

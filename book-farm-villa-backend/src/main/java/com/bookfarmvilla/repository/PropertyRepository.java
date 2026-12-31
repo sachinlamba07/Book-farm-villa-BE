@@ -25,7 +25,8 @@ public interface PropertyRepository extends JpaRepository<Property, String>, Jpa
                 p.id, p.slug, p.title, p.description, p.type, p.address, p.city,
                 p.latitude, p.longitude, p.startingPrice, p.endingPrice, p.capacity,
                 p.status, p.ratingAverage, p.ratingCount, p.createdAt, p.modifiedAt,
-                p.weekendPrice, p.minGuests, p.extraGuestPrice, p.pricePerPlate, p.bedrooms)
+                p.weekendPrice, p.minGuests, p.extraGuestPrice, p.pricePerPlate, p.bedrooms,
+                p.weekendUpliftPercentage)
             from Property p
             where p.id = :identifier or p.slug = :identifier
             """)

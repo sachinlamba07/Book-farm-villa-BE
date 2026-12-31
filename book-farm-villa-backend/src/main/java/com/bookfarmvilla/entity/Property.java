@@ -116,6 +116,13 @@ public class Property extends BaseEntity {
     @Column(name = "weekend_price", precision = 12, scale = 2)
     private java.math.BigDecimal weekendPrice;
 
+    /**
+     * Per-property weekend uplift % override for Peak Pricing (Saturday & Sunday nights).
+     * NULL = use global default from pricing_settings (default 30%); 0 = disabled for this property.
+     */
+    @Column(name = "weekend_uplift_percentage", precision = 5, scale = 2)
+    private java.math.BigDecimal weekendUpliftPercentage;
+
     @Column(name = "min_guests")
     private Integer minGuests;
 
