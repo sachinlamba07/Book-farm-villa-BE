@@ -47,6 +47,12 @@ public class MobileBookingService {
     private final UserRepository userRepository;
     private final ReservationService reservationService;
     private final PushNotificationService pushNotificationService;
+    private InAppNotificationService inAppNotificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setInAppNotificationService(InAppNotificationService inAppNotificationService) {
+        this.inAppNotificationService = inAppNotificationService;
+    }
     private final PropertyAvailabilityService availabilityService;
     private final Clock clock;
 
@@ -111,6 +117,15 @@ public class MobileBookingService {
                     "A new booking request has come in for "
                             + saved.getProperty().getTitle() + ".",
                     java.util.Map.of("type", "NEW_BOOKING", "bookingId", saved.getId()));
+            if (inAppNotificationService != null) {
+                inAppNotificationService.notifySafely(
+                        saved.getProperty().getOwnerUser().getId(),
+                        "NEW_BOOKING",
+                        "New booking request",
+                        "A new booking request has come in for " + saved.getProperty().getTitle() + ".",
+                        "BOOKING",
+                        saved.getId());
+            }
         }
         return toResponse(saved);
     }

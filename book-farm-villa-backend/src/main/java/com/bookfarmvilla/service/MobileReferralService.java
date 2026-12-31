@@ -95,6 +95,12 @@ public class MobileReferralService {
     private final PropertyRepository propertyRepository;
     private final UserRepository userRepository;
     private final Clock clock;
+    private InAppNotificationService inAppNotificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setInAppNotificationService(InAppNotificationService inAppNotificationService) {
+        this.inAppNotificationService = inAppNotificationService;
+    }
     private final SecureRandom random = new SecureRandom();
 
     public MobileReferralService(ReferralProfileRepository profileRepository,
@@ -398,8 +404,24 @@ public class MobileReferralService {
         if (customer != null && listingReferrer.getId().equals(customer.getId())) {
             return Optional.empty();
         }
-        return Optional.of(saveEarning(booking, listingReferrer, ReferralEarningSource.LISTING,
-                null, null, property, venueAmount, LISTING_PERCENT, availableAt));
+        ReferralEarning saved = saveEarning(booking, listingReferrer, ReferralEarningSource.LISTING,
+                null, null, property, venueAmount, LISTING_PERCENT, availableAt);
+        if (inAppNotificationService != null) {
+            String propLabel = property.getOriginalPropertyName() != null
+                    && !property.getOriginalPropertyName().isBlank()
+                    ? property.getOriginalPropertyName()
+                    : property.getTitle();
+            String amountText = InAppNotificationService.formatAmount(saved.getAmount());
+            inAppNotificationService.notifySafely(
+                    listingReferrer.getId(),
+                    "LISTING_BOOKING_EARNING",
+                    "New booking earning",
+                    "New booking on \"" + propLabel + "\". You earned Rs. "
+                            + amountText + " (1% listing commission, locked until check-out/unlock).",
+                    "BOOKING",
+                    booking.getId());
+        }
+        return Optional.of(saved);
     }
 
     private ReferralEarning saveEarning(Booking booking, User earner,

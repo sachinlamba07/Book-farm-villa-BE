@@ -81,6 +81,12 @@ public class ListingPartnerService {
     private final MobilePartnerService mobilePartnerService;
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
+    private InAppNotificationService inAppNotificationService;
+
+    @Autowired(required = false)
+    void setInAppNotificationService(InAppNotificationService inAppNotificationService) {
+        this.inAppNotificationService = inAppNotificationService;
+    }
 
     @Autowired
     public ListingPartnerService(UserRepository userRepository,
@@ -257,7 +263,17 @@ public class ListingPartnerService {
         user.setListingApprovalStatus("APPROVED");
         user.setAccountClosed(false);
         user.setFailedLoginAttempts(0);
-        return toAccountResponse(userRepository.save(user));
+        User saved = userRepository.save(user);
+        if (inAppNotificationService != null) {
+            inAppNotificationService.notifySafely(
+                    saved.getId(),
+                    "ACCOUNT_APPROVED",
+                    "Account approved",
+                    "Your BFV Listing Partner account has been approved. You can now submit properties.",
+                    "ACCOUNT",
+                    saved.getId());
+        }
+        return toAccountResponse(saved);
     }
 
     /**
@@ -270,7 +286,17 @@ public class ListingPartnerService {
         User user = findListingPartner(id);
         user.setListingApprovalStatus("REJECTED");
         user.setAccountClosed(false);
-        return toAccountResponse(userRepository.save(user));
+        User saved = userRepository.save(user);
+        if (inAppNotificationService != null) {
+            inAppNotificationService.notifySafely(
+                    saved.getId(),
+                    "ACCOUNT_REJECTED",
+                    "Account not approved",
+                    "Your BFV Listing Partner application was not approved. Please contact support for details.",
+                    "ACCOUNT",
+                    saved.getId());
+        }
+        return toAccountResponse(saved);
     }
 
     @Transactional

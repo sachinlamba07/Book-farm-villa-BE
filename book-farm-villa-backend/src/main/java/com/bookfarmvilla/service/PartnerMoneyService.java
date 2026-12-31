@@ -83,6 +83,12 @@ public class PartnerMoneyService {
     private final UserRepository userRepository;
     private final Clock clock;
     private final PushNotificationService pushNotificationService;
+    private InAppNotificationService inAppNotificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setInAppNotificationService(InAppNotificationService inAppNotificationService) {
+        this.inAppNotificationService = inAppNotificationService;
+    }
 
     public PartnerMoneyService(PartnerEarningRepository earningRepository,
                                PayoutRequestRepository payoutRepository,
@@ -239,6 +245,14 @@ public class PartnerMoneyService {
                 "Your payout of Rs. " + saved.getAmount().stripTrailingZeros().toPlainString()
                         + " has been sent.",
                 java.util.Map.of("type", "PAYOUT_PAID", "payoutId", saved.getId()));
+        if (inAppNotificationService != null) {
+            String amt = saved.getAmount().stripTrailingZeros().toPlainString();
+            String body = saved.getRemark() != null && !saved.getRemark().isBlank()
+                    ? "Your payout of Rs. " + amt + " has been paid. Note: " + saved.getRemark()
+                    : "Your payout of Rs. " + amt + " has been paid.";
+            inAppNotificationService.notifySafely(
+                    saved.getUser().getId(), "PAYOUT_PAID", "Payout paid", body, "PAYOUT", saved.getId());
+        }
         return toAdminPayoutResponse(saved);
     }
 
@@ -263,6 +277,16 @@ public class PartnerMoneyService {
                 "Your payout could not be sent: " + saved.getRemark()
                         + " The amount is back in your available balance.",
                 java.util.Map.of("type", "PAYOUT_FAILED", "payoutId", saved.getId()));
+        if (inAppNotificationService != null) {
+            inAppNotificationService.notifySafely(
+                    saved.getUser().getId(),
+                    "PAYOUT_FAILED",
+                    "Payout failed",
+                    "Your payout failed: " + saved.getRemark()
+                            + " The amount is back in your available balance.",
+                    "PAYOUT",
+                    saved.getId());
+        }
         return toAdminPayoutResponse(saved);
     }
 

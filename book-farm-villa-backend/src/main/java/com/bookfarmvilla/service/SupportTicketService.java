@@ -63,6 +63,12 @@ public class SupportTicketService {
     private final UserRepository userRepository;
     private final Clock clock;
     private final PushNotificationService pushNotificationService;
+    private InAppNotificationService inAppNotificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setInAppNotificationService(InAppNotificationService inAppNotificationService) {
+        this.inAppNotificationService = inAppNotificationService;
+    }
 
     public SupportTicketService(SupportTicketRepository ticketRepository,
                                 BookingRepository bookingRepository,
@@ -154,6 +160,15 @@ public class SupportTicketService {
                 "Support update",
                 "Our team is working on your support request.",
                 java.util.Map.of("type", "SUPPORT_TICKET", "ticketId", saved.getId()));
+        if (inAppNotificationService != null && saved.getUser() != null) {
+            inAppNotificationService.notifySafely(
+                    saved.getUser().getId(),
+                    "SUPPORT_TICKET_UPDATED",
+                    "Support update",
+                    "Our team is working on your support ticket (" + saved.getTopic() + ").",
+                    "SUPPORT_TICKET",
+                    saved.getId());
+        }
         return toAdminResponse(saved);
     }
 
@@ -179,6 +194,15 @@ public class SupportTicketService {
                 "Support request resolved",
                 "Your support request has been resolved. Open the app to see it.",
                 java.util.Map.of("type", "SUPPORT_TICKET", "ticketId", saved.getId()));
+        if (inAppNotificationService != null && saved.getUser() != null) {
+            inAppNotificationService.notifySafely(
+                    saved.getUser().getId(),
+                    "SUPPORT_TICKET_RESOLVED",
+                    "Support ticket resolved",
+                    "Your support ticket (" + saved.getTopic() + ") has been resolved.",
+                    "SUPPORT_TICKET",
+                    saved.getId());
+        }
         return toAdminResponse(saved);
     }
 

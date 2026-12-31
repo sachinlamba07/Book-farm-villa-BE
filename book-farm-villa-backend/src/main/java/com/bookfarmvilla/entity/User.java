@@ -98,4 +98,25 @@ public class User extends BaseEntity {
 
     @Column(name = "listing_police_verification_content_type", length = 50)
     private String listingPoliceVerificationContentType;
+
+    /**
+     * When true, user logged in with (or was issued) a temporary password and
+     * MUST change it before using any endpoint other than profile &amp;
+     * change-password (blocks payout/bank/UPI changes immediately even for old
+     * tokens).
+     */
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword = false;
+
+    /** Expiry of an issued temporary password (12h default); null once cleared. */
+    @Column(name = "temp_password_expires_at")
+    private java.time.Instant tempPasswordExpiresAt;
+
+    /** When the current temporary password was issued; null once cleared. */
+    @Column(name = "temp_password_issued_at")
+    private java.time.Instant tempPasswordIssuedAt;
+
+    /** Admin user id who issued the temporary password; kept for audit trail. */
+    @Column(name = "temp_password_issued_by_user_id", length = 36)
+    private String tempPasswordIssuedByUserId;
 }

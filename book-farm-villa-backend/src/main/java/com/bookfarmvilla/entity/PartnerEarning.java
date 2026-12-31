@@ -57,4 +57,7 @@ public class PartnerEarning extends BaseEntity {
 
     @Column(name = "locked_opens_at", nullable = false)
     private Instant lockedOpensAt;
+
+    @Column(name = "unlock_notified", nullable = false)
+    private boolean unlockNotified = false;
 }

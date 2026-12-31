@@ -33,4 +33,12 @@ public interface ReferralEarningRepository extends JpaRepository<ReferralEarning
             + "where earning.sourceUser.id = :sourceUserId "
             + "and earning.sourceType = com.bookfarmvilla.entity.enums.ReferralEarningSource.REFERRAL")
     List<ReferralEarning> findReferralEarningsBySourceUserId(@Param("sourceUserId") String sourceUserId);
+
+    /** Earnings that have not yet emitted an unlock notification. */
+    @Query("select earning from ReferralEarning earning "
+            + "join fetch earning.booking booking "
+            + "left join fetch earning.property "
+            + "join fetch earning.earnerUser "
+            + "where earning.unlockNotified = false")
+    List<ReferralEarning> findUnnotified();
 }

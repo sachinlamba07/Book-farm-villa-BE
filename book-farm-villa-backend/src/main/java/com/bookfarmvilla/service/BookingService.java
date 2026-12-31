@@ -45,6 +45,12 @@ public class BookingService {
     private final PartnerMoneyService partnerMoneyService;
     private final MobileReferralService mobileReferralService;
     private final PushNotificationService pushNotificationService;
+    private InAppNotificationService inAppNotificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setInAppNotificationService(InAppNotificationService inAppNotificationService) {
+        this.inAppNotificationService = inAppNotificationService;
+    }
     private final PeakPricingService peakPricingService;
 
     public BookingService(
@@ -203,6 +209,15 @@ public class BookingService {
                         "Your booking at " + propertyTitle + " is confirmed.",
                         java.util.Map.of("type", "BOOKING_CONFIRMED",
                                 "bookingId", saved.getId()));
+                if (inAppNotificationService != null) {
+                    inAppNotificationService.notifySafely(
+                            saved.getCustomerUser().getId(),
+                            "BOOKING_CONFIRMED",
+                            "Booking confirmed",
+                            "Your booking at " + propertyTitle + " is confirmed.",
+                            "BOOKING",
+                            saved.getId());
+                }
             }
             if (saved.getProperty() != null && saved.getProperty().getOwnerUser() != null) {
                 pushNotificationService.notifyUser(saved.getProperty().getOwnerUser().getId(),
@@ -210,6 +225,15 @@ public class BookingService {
                         "You have a new confirmed booking at " + propertyTitle + ".",
                         java.util.Map.of("type", "NEW_BOOKING",
                                 "bookingId", saved.getId()));
+                if (inAppNotificationService != null) {
+                    inAppNotificationService.notifySafely(
+                            saved.getProperty().getOwnerUser().getId(),
+                            "NEW_BOOKING",
+                            "New booking received",
+                            "You have a new confirmed booking at " + propertyTitle + ".",
+                            "BOOKING",
+                            saved.getId());
+                }
             }
         }
         log.info("Confirmed payment for booking id={}", id);

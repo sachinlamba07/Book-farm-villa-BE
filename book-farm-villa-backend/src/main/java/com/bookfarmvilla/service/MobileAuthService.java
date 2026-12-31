@@ -187,7 +187,7 @@ public class MobileAuthService {
         // same mobile must work even while that account is WAITING.
         String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
         return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole(), user.getPhone(),
-                ListingPartnerService.profilePhotoDataUri(user));
+                ListingPartnerService.profilePhotoDataUri(user), user.isMustChangePassword());
     }
 
     private User createMobileUser(String phone, MobileOtpVerifyRequest request) {
@@ -202,6 +202,18 @@ public class MobileAuthService {
         user.setPhone(phone);
         user.setRole(Role.GUEST);
         return userRepository.save(user);
+    }
+
+    /** Returns normalized 10-digit mobile, or null if input is invalid. */
+    public static String normalizePhoneSafe(String phone) {
+        if (phone == null || phone.isBlank()) {
+            return null;
+        }
+        try {
+            return normalizePhone(phone);
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     static String normalizePhone(String phone) {

@@ -1,5 +1,6 @@
 package com.bookfarmvilla.config;
 
+import com.bookfarmvilla.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,12 +28,14 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+    private final UserRepository userRepository;
 
     @Value("${app.cors.allowed-origins}")
     private List<String> allowedOrigins;
 
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter) {
+    public SecurityConfig(JwtAuthFilter jwtAuthFilter, UserRepository userRepository) {
         this.jwtAuthFilter = jwtAuthFilter;
+        this.userRepository = userRepository;
     }
 
     @Bean
@@ -65,7 +68,12 @@ public class SecurityConfig {
 
                         // Auth (register is further gated by app.auth.public-registration-enabled)
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register",
-                                "/api/auth/listing-partner/signup")
+                                "/api/auth/listing-partner/signup",
+                                "/api/auth/listing-partner/forgot-password")
+                        .permitAll()
+                        // Public Listing Partner Police Verification request letter PDF
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/public/listing-partner/police-verification-letter.pdf")
                         .permitAll()
                         // Mobile app OTP login (demo OTP until WhatsApp OTP is connected)
                         .requestMatchers(HttpMethod.POST, "/api/mobile/auth/check-user",
@@ -100,7 +108,8 @@ public class SecurityConfig {
 
                         // Everything else needs a login; @PreAuthorize then checks the role.
                         .anyRequest().authenticated())
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(new MustChangePasswordFilter(userRepository), JwtAuthFilter.class);
 
         return http.build();
     }

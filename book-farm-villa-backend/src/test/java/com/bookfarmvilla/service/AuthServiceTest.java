@@ -132,7 +132,38 @@ class AuthServiceTest {
         when(passwordEncoder.matches("correct", "password-hash")).thenReturn(true);
         when(jwtUtil.generateToken("user-id", "guest@example.com", "LISTING_PARTNER")).thenReturn("token");
 
-        assertEquals("token", authService.login(new LoginRequest("guest@example.com", "correct")).token());
+        var response = authService.login(new LoginRequest("guest@example.com", "correct"));
+        assertEquals("token", response.token());
+        assertEquals(false, response.mustChangePassword());
+    }
+
+    @Test
+    void loginWithValidTempPasswordReturnsMustChangePasswordTrue() {
+        User user = userWithFailedAttempts(0);
+        user.setRole(Role.LISTING_PARTNER);
+        user.setListingApprovalStatus("APPROVED");
+        user.setMustChangePassword(true);
+        user.setTempPasswordExpiresAt(java.time.Instant.now().plusSeconds(3600));
+        when(userRepository.findByEmailForUpdate("guest@example.com")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("temp", "password-hash")).thenReturn(true);
+        when(jwtUtil.generateToken("user-id", "guest@example.com", "LISTING_PARTNER")).thenReturn("token");
+
+        var response = authService.login(new LoginRequest("guest@example.com", "temp"));
+        assertEquals(true, response.mustChangePassword());
+    }
+
+    @Test
+    void loginWithExpiredTempPasswordIsBlocked() {
+        User user = userWithFailedAttempts(0);
+        user.setRole(Role.LISTING_PARTNER);
+        user.setListingApprovalStatus("APPROVED");
+        user.setMustChangePassword(true);
+        user.setTempPasswordExpiresAt(java.time.Instant.now().minusSeconds(60));
+        when(userRepository.findByEmailForUpdate("guest@example.com")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("temp", "password-hash")).thenReturn(true);
+
+        assertThrows(AccountLockedException.class,
+                () -> authService.login(new LoginRequest("guest@example.com", "temp")));
     }
 
     private User userWithFailedAttempts(int attempts) {

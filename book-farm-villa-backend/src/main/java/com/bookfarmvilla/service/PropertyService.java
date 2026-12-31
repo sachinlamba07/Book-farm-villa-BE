@@ -44,6 +44,12 @@ public class PropertyService {
     private final PropertyRepository propertyRepository;
     private final AmenityRepository amenityRepository;
     private final FlashSaleService flashSaleService;
+    private InAppNotificationService inAppNotificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setInAppNotificationService(InAppNotificationService inAppNotificationService) {
+        this.inAppNotificationService = inAppNotificationService;
+    }
 
     public PropertyService(PropertyRepository propertyRepository, AmenityRepository amenityRepository,
                            FlashSaleService flashSaleService) {
@@ -211,7 +217,40 @@ public class PropertyService {
             property.setRejectionReason(null);
         }
         Property saved = propertyRepository.save(property);
+        notifyPropertyStatusChange(saved, status);
         return toResponse(saved, resolveEffectiveSale(saved));
+    }
+
+    private void notifyPropertyStatusChange(Property property, ListingStatus status) {
+        if (inAppNotificationService == null || property == null) {
+            return;
+        }
+        if (status != ListingStatus.ACTIVE && status != ListingStatus.REJECTED) {
+            return;
+        }
+        String label = property.getOriginalPropertyName() != null && !property.getOriginalPropertyName().isBlank()
+                ? property.getOriginalPropertyName()
+                : property.getTitle();
+        String type = status == ListingStatus.ACTIVE ? "PROPERTY_APPROVED" : "PROPERTY_REJECTED";
+        String title = status == ListingStatus.ACTIVE ? "Property approved" : "Property rejected";
+        String body;
+        if (status == ListingStatus.ACTIVE) {
+            body = "Your property \"" + label + "\" is now approved and live on BookFarmVilla.";
+        } else {
+            String reason = property.getRejectionReason();
+            body = (reason != null && !reason.isBlank())
+                    ? "Your property \"" + label + "\" was rejected: " + reason
+                    : "Your property \"" + label + "\" was rejected. Please contact support for details.";
+        }
+        String ownerId = property.getOwnerUser() != null ? property.getOwnerUser().getId() : null;
+        String listerId = property.getListingReferrerUser() != null
+                ? property.getListingReferrerUser().getId() : null;
+        if (ownerId != null) {
+            inAppNotificationService.notifySafely(ownerId, type, title, body, "PROPERTY", property.getId());
+        }
+        if (listerId != null && !listerId.equals(ownerId)) {
+            inAppNotificationService.notifySafely(listerId, type, title, body, "PROPERTY", property.getId());
+        }
     }
 
     /**

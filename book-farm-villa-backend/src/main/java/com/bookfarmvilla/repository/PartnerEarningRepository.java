@@ -29,4 +29,12 @@ public interface PartnerEarningRepository extends JpaRepository<PartnerEarning, 
             + "join fetch earning.booking booking "
             + "where earning.partnerUser.id = :partnerUserId order by earning.createdAt desc")
     List<PartnerEarning> findByPartnerUserId(@Param("partnerUserId") String partnerUserId);
+
+    /** Earnings whose locked part has not yet emitted an unlock notification. */
+    @Query("select earning from PartnerEarning earning "
+            + "join fetch earning.booking booking "
+            + "left join fetch booking.property "
+            + "join fetch earning.partnerUser "
+            + "where earning.unlockNotified = false")
+    List<PartnerEarning> findUnnotified();
 }

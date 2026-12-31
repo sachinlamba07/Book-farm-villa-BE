@@ -10,10 +10,14 @@ import com.bookfarmvilla.entity.enums.Role;
 import com.bookfarmvilla.exception.AccountLockedException;
 import com.bookfarmvilla.exception.DuplicateResourceException;
 import com.bookfarmvilla.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
 
 @Service
 public class AuthService {
@@ -23,11 +27,19 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+    private Clock clock = Clock.systemUTC();
 
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtUtil jwtUtil) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
+    }
+
+    @Autowired(required = false)
+    void setClock(Clock clock) {
+        if (clock != null) {
+            this.clock = clock;
+        }
     }
 
     @Transactional
@@ -100,6 +112,13 @@ public class AuthService {
                     : "Your account is waiting for approval. Please wait for the BookFarmVilla team to approve it.");
         }
 
+        if (user.isMustChangePassword()
+                && user.getTempPasswordExpiresAt() != null
+                && Instant.now(clock).isAfter(user.getTempPasswordExpiresAt())) {
+            throw new AccountLockedException(
+                    "Your temporary password has expired. Please submit a new forgot-password request.");
+        }
+
         if (user.getFailedLoginAttempts() > 0) {
             user.setFailedLoginAttempts(0);
             userRepository.save(user);
@@ -110,6 +129,6 @@ public class AuthService {
     private AuthResponse buildAuthResponse(User user) {
         String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
         return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole(), user.getPhone(),
-                ListingPartnerService.profilePhotoDataUri(user));
+                ListingPartnerService.profilePhotoDataUri(user), user.isMustChangePassword());
     }
 }

@@ -1,10 +1,14 @@
 package com.bookfarmvilla.controller;
 
+import com.bookfarmvilla.dto.request.ChangePasswordRequest;
 import com.bookfarmvilla.dto.request.ListingPartnerPropertyRequest;
 import com.bookfarmvilla.dto.response.ListingPartnerBookingHistoryResponse;
+import com.bookfarmvilla.dto.response.ListingPartnerProfileResponse;
 import com.bookfarmvilla.dto.response.ListingPartnerPropertyResponse;
+import com.bookfarmvilla.service.ListingPartnerPasswordService;
 import com.bookfarmvilla.service.ListingPartnerService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * BFV Listing Partner app. Login is the existing POST /api/auth/login
@@ -29,9 +34,27 @@ import java.util.List;
 public class MobileListingPartnerController {
 
     private final ListingPartnerService listingPartnerService;
+    private final ListingPartnerPasswordService passwordService;
 
-    public MobileListingPartnerController(ListingPartnerService listingPartnerService) {
+    @Autowired
+    public MobileListingPartnerController(ListingPartnerService listingPartnerService,
+                                          ListingPartnerPasswordService passwordService) {
         this.listingPartnerService = listingPartnerService;
+        this.passwordService = passwordService;
+    }
+
+    /** Own profile only; never includes Aadhaar/Police Verification/password/bank details. */
+    @GetMapping("/profile")
+    public ResponseEntity<ListingPartnerProfileResponse> profile(Authentication authentication) {
+        return ResponseEntity.ok(passwordService.getProfile(authentication.getName()));
+    }
+
+    /** Change password inside Profile; clears mustChangePassword on success. */
+    @PostMapping("/change-password")
+    public ResponseEntity<Map<String, Object>> changePassword(
+            Authentication authentication,
+            @Valid @RequestBody ChangePasswordRequest request) {
+        return ResponseEntity.ok(passwordService.changePassword(authentication.getName(), request));
     }
 
     /** Submit a property; it lands in Admin Waiting for Approval. */

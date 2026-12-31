@@ -72,6 +72,9 @@ public class ReferralEarning extends BaseEntity {
     @Column(name = "available_at", nullable = false)
     private Instant availableAt;
 
+    @Column(name = "unlock_notified", nullable = false)
+    private boolean unlockNotified = false;
+
     /** Pending until check-out / booking date + 36h; cancelled never opens. */
     public boolean isAvailableAt(Instant now) {
         return EarningUnlock.isOpen(availableAt, booking, now);

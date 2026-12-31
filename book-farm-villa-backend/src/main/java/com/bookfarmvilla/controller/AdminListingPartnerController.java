@@ -2,19 +2,26 @@ package com.bookfarmvilla.controller;
 
 import com.bookfarmvilla.dto.request.CreateListingPartnerRequest;
 import com.bookfarmvilla.dto.request.ResetListingPartnerPasswordRequest;
+import com.bookfarmvilla.dto.response.IssueTemporaryPasswordResponse;
 import com.bookfarmvilla.dto.response.ListingPartnerAccountResponse;
+import com.bookfarmvilla.dto.response.PasswordResetRequestResponse;
+import com.bookfarmvilla.entity.enums.PasswordResetRequestStatus;
+import com.bookfarmvilla.service.ListingPartnerPasswordService;
 import com.bookfarmvilla.service.ListingPartnerService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -31,9 +38,15 @@ import java.util.List;
 public class AdminListingPartnerController {
 
     private final ListingPartnerService listingPartnerService;
+    private ListingPartnerPasswordService passwordService;
 
     public AdminListingPartnerController(ListingPartnerService listingPartnerService) {
         this.listingPartnerService = listingPartnerService;
+    }
+
+    @Autowired(required = false)
+    void setPasswordService(ListingPartnerPasswordService passwordService) {
+        this.passwordService = passwordService;
     }
 
     @PostMapping
@@ -131,5 +144,29 @@ public class AdminListingPartnerController {
     @PostMapping("/{id}/activate")
     public ResponseEntity<ListingPartnerAccountResponse> activate(@PathVariable String id) {
         return ResponseEntity.ok(listingPartnerService.activateAccount(id));
+    }
+
+    /** Forgot-password requests for manual Aadhaar/document review (default: PENDING). */
+    @GetMapping("/password-reset-requests")
+    public ResponseEntity<List<PasswordResetRequestResponse>> passwordResetRequests(
+            @RequestParam(required = false) PasswordResetRequestStatus status) {
+        PasswordResetRequestStatus filter = status == null ? PasswordResetRequestStatus.PENDING : status;
+        return ResponseEntity.ok(passwordService.listResetRequests(filter));
+    }
+
+    /** Issue a one-time temporary password (expires in 12h, sets mustChangePassword=true). */
+    @PostMapping("/password-reset-requests/{id}/issue-temporary-password")
+    public ResponseEntity<IssueTemporaryPasswordResponse> issueTemporaryPassword(
+            @PathVariable String id,
+            Authentication authentication) {
+        return ResponseEntity.ok(passwordService.issueTemporaryPassword(id, authentication.getName()));
+    }
+
+    /** Reject a PENDING forgot-password request (e.g. documents did not match). */
+    @PostMapping("/password-reset-requests/{id}/reject")
+    public ResponseEntity<PasswordResetRequestResponse> rejectPasswordResetRequest(
+            @PathVariable String id,
+            Authentication authentication) {
+        return ResponseEntity.ok(passwordService.rejectResetRequest(id, authentication.getName()));
     }
 }

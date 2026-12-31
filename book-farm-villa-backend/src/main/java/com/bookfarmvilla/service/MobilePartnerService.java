@@ -69,6 +69,12 @@ public class MobilePartnerService {
     private final PartnerEarningRepository partnerEarningRepository;
     private final ReferralEarningRepository referralEarningRepository;
     private final Clock clock;
+    private InAppNotificationService inAppNotificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setInAppNotificationService(InAppNotificationService inAppNotificationService) {
+        this.inAppNotificationService = inAppNotificationService;
+    }
 
     public MobilePartnerService(PropertyRepository propertyRepository,
                                 BookingRepository bookingRepository,
@@ -426,6 +432,9 @@ public class MobilePartnerService {
         booking.setStatus(BookingStatus.COMPLETED);
         bookingRepository.save(booking);
         unlockEarningsAt(booking, now);
+        if (inAppNotificationService != null) {
+            inAppNotificationService.notifyUnlockedForBooking(booking.getId());
+        }
         return toBookingResponse(booking);
     }
 
