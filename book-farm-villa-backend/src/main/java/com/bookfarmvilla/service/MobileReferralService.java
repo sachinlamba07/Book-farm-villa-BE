@@ -382,9 +382,26 @@ public class MobileReferralService {
         if (customer != null && creator.getId().equals(customer.getId())) {
             return Optional.empty();
         }
-        return Optional.of(saveEarning(booking, creator, ReferralEarningSource.CREATOR_COUPON,
+        ReferralEarning saved = saveEarning(booking, creator, ReferralEarningSource.CREATOR_COUPON,
                 null, coupon, booking.getProperty(), venueAmount,
-                coupon.getEarningPercent(), availableAt));
+                coupon.getEarningPercent(), availableAt);
+        if (inAppNotificationService != null && saved.getAmount() != null && saved.getAmount().signum() > 0) {
+            // STRICT PRIVACY: Promo Partner ALWAYS sees public code title, never originalPropertyName!
+            Property property = booking.getProperty();
+            String publicLabel = property != null && property.getTitle() != null && !property.getTitle().isBlank()
+                    ? property.getTitle()
+                    : "a booking";
+            String amountText = InAppNotificationService.formatAmount(saved.getAmount());
+            inAppNotificationService.notifySafely(
+                    creator.getId(),
+                    "PROMO_BOOKING_EARNING",
+                    "New coupon booking earning",
+                    "New booking on \"" + publicLabel + "\" using your coupon " + coupon.getCode()
+                            + ". You earned Rs. " + amountText + " (locked until check-out/unlock).",
+                    "BOOKING",
+                    booking.getId());
+        }
+        return Optional.of(saved);
     }
 
     private Optional<ReferralEarning> recordListingEarning(
@@ -406,7 +423,7 @@ public class MobileReferralService {
         }
         ReferralEarning saved = saveEarning(booking, listingReferrer, ReferralEarningSource.LISTING,
                 null, null, property, venueAmount, LISTING_PERCENT, availableAt);
-        if (inAppNotificationService != null) {
+        if (inAppNotificationService != null && saved.getAmount() != null && saved.getAmount().signum() > 0) {
             String propLabel = property.getOriginalPropertyName() != null
                     && !property.getOriginalPropertyName().isBlank()
                     ? property.getOriginalPropertyName()

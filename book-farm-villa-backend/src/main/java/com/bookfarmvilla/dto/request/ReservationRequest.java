@@ -32,11 +32,23 @@ public record ReservationRequest(
 
         /** Optional: old website calls without guests keep the base price. */
         @Positive(message = "Guests must be positive")
-        Integer guests
+        Integer guests,
+
+        /** Optional customer email (used for coupon self-use & one-use checks). */
+        String customerEmail,
+
+        /** Optional creator coupon code (discount is ALWAYS recalculated server-side). */
+        String couponCode
 ) {
     public ReservationRequest(String propertyId, String customerName, String customerPhone,
             String transactionReference, LocalDate checkInDate, LocalDate checkOutDate) {
         this(propertyId, customerName, customerPhone, transactionReference,
-                checkInDate, checkOutDate, null);
+                checkInDate, checkOutDate, null, null, null);
+    }
+
+    public ReservationRequest(String propertyId, String customerName, String customerPhone,
+            String transactionReference, LocalDate checkInDate, LocalDate checkOutDate, Integer guests) {
+        this(propertyId, customerName, customerPhone, transactionReference,
+                checkInDate, checkOutDate, guests, null, null);
     }
 }

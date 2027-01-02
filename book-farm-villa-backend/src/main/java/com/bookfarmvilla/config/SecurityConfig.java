@@ -75,6 +75,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/api/public/listing-partner/police-verification-letter.pdf")
                         .permitAll()
+                        // Public website coupon validation (no creator earning % exposed)
+                        .requestMatchers(HttpMethod.POST, "/api/public/coupons/validate")
+                        .permitAll()
                         // Mobile app OTP login (demo OTP until WhatsApp OTP is connected)
                         .requestMatchers(HttpMethod.POST, "/api/mobile/auth/check-user",
                                 "/api/mobile/auth/otp/request", "/api/mobile/auth/otp/verify")

@@ -121,23 +121,53 @@ public class BookingService {
      */
     @Transactional
     public BookingResponse createWithPricingSnapshot(BookingRequest request, PeakPricingQuoteResponse quote) {
+        return createWithPricingSnapshot(request, quote, null, null, null, null);
+    }
+
+    /**
+     * Creates a booking with its immutable peak pricing snapshot and optional
+     * server-verified creator coupon discount (never trusted from the client).
+     */
+    @Transactional
+    public BookingResponse createWithPricingSnapshot(
+            BookingRequest request,
+            PeakPricingQuoteResponse quote,
+            String couponCode,
+            com.bookfarmvilla.entity.User customerUser,
+            BigDecimal serverDiscountAmount,
+            BigDecimal serverAdvanceAmount
+    ) {
         Booking booking = new Booking();
         booking.setId(request.id());
         applyRequest(booking, request, true);
+        BigDecimal discount = serverDiscountAmount != null
+                ? serverDiscountAmount.max(BigDecimal.ZERO)
+                : BigDecimal.ZERO;
+        BigDecimal grandTotal = quote.grandTotal().subtract(discount).max(BigDecimal.ZERO);
+        BigDecimal advance = serverAdvanceAmount != null ? serverAdvanceAmount : quote.advanceAmount();
+        BigDecimal balance = grandTotal.subtract(advance).max(BigDecimal.ZERO);
+
         booking.setBaseTotal(quote.baseTotal());
         booking.setPeakUpliftTotal(quote.peakUpliftTotal());
-        booking.setGrandTotal(quote.grandTotal());
-        booking.setAmount(quote.grandTotal());
-        booking.setAdvanceAmount(quote.advanceAmount());
-        booking.setBalanceAmount(quote.balanceAmount());
+        booking.setDiscountAmount(discount);
+        booking.setGrandTotal(grandTotal);
+        booking.setAmount(grandTotal);
+        booking.setAdvanceAmount(advance);
+        booking.setBalanceAmount(balance);
+        if (couponCode != null && !couponCode.isBlank()) {
+            booking.setCouponCode(couponCode.trim().toUpperCase());
+        }
+        if (customerUser != null) {
+            booking.setCustomerUser(customerUser);
+        }
         booking.setInvoiceNumber(invoiceNumberService.nextInvoiceNumber());
         booking.setBookingNumber(bookingNumberService.nextBookingNumber());
         Booking saved = bookingRepository.save(booking);
         if (peakPricingService != null) {
             peakPricingService.saveSnapshot(saved, quote);
         }
-        log.info("Created booking id={} with peak pricing snapshot, grandTotal={}, advance={}",
-                saved.getId(), quote.grandTotal(), quote.advanceAmount());
+        log.info("Created booking id={} with peak pricing snapshot, grandTotal={}, advance={}, discount={}",
+                saved.getId(), grandTotal, advance, discount);
         return toResponse(saved);
     }
 
@@ -158,6 +188,9 @@ public class BookingService {
             // confirmed by editing status instead of confirmPayment.
             // Idempotent, so re-saving a completed booking adds nothing.
             mobileReferralService.recordBookingEarning(saved);
+            if (inAppNotificationService != null) {
+                inAppNotificationService.notifyUnlockedForBooking(saved.getId());
+            }
         }
         log.info("Updated booking id={}", id);
         return toResponse(saved);

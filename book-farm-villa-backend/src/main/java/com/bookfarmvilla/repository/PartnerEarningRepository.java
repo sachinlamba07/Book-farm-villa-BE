@@ -33,8 +33,15 @@ public interface PartnerEarningRepository extends JpaRepository<PartnerEarning, 
     /** Earnings whose locked part has not yet emitted an unlock notification. */
     @Query("select earning from PartnerEarning earning "
             + "join fetch earning.booking booking "
-            + "left join fetch booking.property "
+            + "left join fetch booking.property property "
+            + "left join fetch property.ownerUser "
             + "join fetch earning.partnerUser "
             + "where earning.unlockNotified = false")
     List<PartnerEarning> findUnnotified();
+
+    /** Atomic claim so concurrent scheduler + checkout tap notify strictly once. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("update PartnerEarning earning set earning.unlockNotified = true "
+            + "where earning.id = :id and earning.unlockNotified = false")
+    int claimUnlockNotification(@Param("id") String id);
 }

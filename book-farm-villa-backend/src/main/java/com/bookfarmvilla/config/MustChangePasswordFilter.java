@@ -32,6 +32,8 @@ public class MustChangePasswordFilter extends OncePerRequestFilter {
 
     static final String PROFILE_PATH = "/api/mobile/listing-partner/profile";
     static final String CHANGE_PASSWORD_PATH = "/api/mobile/listing-partner/change-password";
+    static final String PROMO_PROFILE_PATH = "/api/mobile/promo-partner/profile";
+    static final String PROMO_CHANGE_PASSWORD_PATH = "/api/mobile/promo-partner/change-password";
 
     private final UserRepository userRepository;
 
@@ -82,15 +84,18 @@ public class MustChangePasswordFilter extends OncePerRequestFilter {
         if ("OPTIONS".equalsIgnoreCase(method)) {
             return true;
         }
-        if ("GET".equalsIgnoreCase(method) && PROFILE_PATH.equals(uri)) {
+        if ("GET".equalsIgnoreCase(method)
+                && (PROFILE_PATH.equals(uri) || PROMO_PROFILE_PATH.equals(uri))) {
             return true;
         }
-        if ("POST".equalsIgnoreCase(method) && CHANGE_PASSWORD_PATH.equals(uri)) {
+        if ("POST".equalsIgnoreCase(method)
+                && (CHANGE_PASSWORD_PATH.equals(uri) || PROMO_CHANGE_PASSWORD_PATH.equals(uri))) {
             return true;
         }
         if ("POST".equalsIgnoreCase(method)
                 && ("/api/auth/login".equals(uri)
-                || "/api/auth/listing-partner/forgot-password".equals(uri))) {
+                || "/api/auth/listing-partner/forgot-password".equals(uri)
+                || "/api/public/coupons/validate".equals(uri))) {
             return true;
         }
         return "GET".equalsIgnoreCase(method) && uri.startsWith("/api/public/");

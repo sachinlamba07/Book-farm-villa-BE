@@ -37,8 +37,37 @@ public interface ReferralEarningRepository extends JpaRepository<ReferralEarning
     /** Earnings that have not yet emitted an unlock notification. */
     @Query("select earning from ReferralEarning earning "
             + "join fetch earning.booking booking "
-            + "left join fetch earning.property "
+            + "left join fetch earning.property property "
+            + "left join fetch property.listingReferrerUser "
+            + "left join fetch earning.coupon coupon "
+            + "left join fetch coupon.creatorUser "
             + "join fetch earning.earnerUser "
             + "where earning.unlockNotified = false")
     List<ReferralEarning> findUnnotified();
+
+    /** All own earnings for a single source type (e.g. CREATOR_COUPON only). */
+    @Query("select earning from ReferralEarning earning "
+            + "join fetch earning.booking booking "
+            + "left join fetch earning.property "
+            + "left join fetch earning.coupon "
+            + "where earning.earnerUser.id = :earnerUserId "
+            + "and earning.sourceType = :sourceType "
+            + "order by earning.createdAt desc")
+    List<ReferralEarning> findByEarnerUserIdAndSourceType(
+            @Param("earnerUserId") String earnerUserId,
+            @Param("sourceType") ReferralEarningSource sourceType);
+
+    /** All earnings tied to a specific creator coupon (for Admin Content Creator detail). */
+    @Query("select earning from ReferralEarning earning "
+            + "join fetch earning.booking booking "
+            + "left join fetch earning.property "
+            + "where earning.coupon.id = :couponId "
+            + "order by earning.createdAt desc")
+    List<ReferralEarning> findByCouponId(@Param("couponId") String couponId);
+
+    /** Atomic claim so concurrent scheduler + checkout tap notify strictly once. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("update ReferralEarning earning set earning.unlockNotified = true "
+            + "where earning.id = :id and earning.unlockNotified = false")
+    int claimUnlockNotification(@Param("id") String id);
 }

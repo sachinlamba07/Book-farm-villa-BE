@@ -43,6 +43,19 @@ public class CreatorCoupon extends BaseEntity {
     @Column(name = "creator_phone", nullable = false, length = 20)
     private String creatorPhone;
 
+    @Column(name = "creator_email", length = 255)
+    private String creatorEmail;
+
+    @Column(name = "instagram_id", length = 150)
+    private String instagramId;
+
+    @Column(name = "facebook_id", length = 150)
+    private String facebookId;
+
+    /** Optional minimum venue amount (excluding GST) required to apply this coupon; null = no minimum. */
+    @Column(name = "min_venue_amount", precision = 12, scale = 2)
+    private BigDecimal minVenueAmount;
+
     @Column(name = "discount_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal discountAmount = DEFAULT_DISCOUNT_AMOUNT;
 
@@ -55,4 +68,10 @@ public class CreatorCoupon extends BaseEntity {
 
     @Column(name = "active", nullable = false)
     private boolean active = true;
+
+    @Column(name = "created_by_admin_id", length = 36)
+    private String createdByAdminId;
+
+    @Column(name = "updated_by_admin_id", length = 36)
+    private String updatedByAdminId;
 }

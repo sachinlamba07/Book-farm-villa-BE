@@ -3,10 +3,15 @@ package com.bookfarmvilla.service;
 import com.bookfarmvilla.dto.response.InAppNotificationResponse;
 import com.bookfarmvilla.dto.response.NotificationsListResponse;
 import com.bookfarmvilla.entity.Booking;
+import com.bookfarmvilla.entity.CreatorCoupon;
 import com.bookfarmvilla.entity.InAppNotification;
 import com.bookfarmvilla.entity.PartnerEarning;
+import com.bookfarmvilla.entity.Property;
 import com.bookfarmvilla.entity.ReferralEarning;
 import com.bookfarmvilla.entity.User;
+import com.bookfarmvilla.entity.enums.BookingStatus;
+import com.bookfarmvilla.entity.enums.PaymentStatus;
+import com.bookfarmvilla.entity.enums.ReferralEarningSource;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.InAppNotificationRepository;
 import com.bookfarmvilla.repository.PartnerEarningRepository;
@@ -104,13 +109,20 @@ public class InAppNotificationService {
     private void persistSafely(String userId, String type, String title, String body,
                                String targetType, String targetId) {
         try {
+            String normalizedType = type == null || type.isBlank() ? "GENERAL" : type.trim();
+            if ("EARNING_UNLOCKED".equals(normalizedType)
+                    && targetType != null && targetId != null
+                    && notificationRepository.existsByUser_IdAndTypeAndTargetTypeAndTargetId(
+                            userId, normalizedType, targetType, targetId)) {
+                return;
+            }
             User user = userRepository.findById(userId).orElse(null);
             if (user == null) {
                 return;
             }
             InAppNotification notification = new InAppNotification();
             notification.setUser(user);
-            notification.setType(type == null || type.isBlank() ? "GENERAL" : type.trim());
+            notification.setType(normalizedType);
             notification.setTitle(title.trim());
             notification.setBody(body.trim());
             notification.setTargetType(targetType);
@@ -165,18 +177,7 @@ public class InAppNotificationService {
         int sent = 0;
         try {
             for (PartnerEarning earning : partnerEarningRepository.findUnnotified()) {
-                Booking booking = earning.getBooking();
-                if (booking == null || earning.getPartnerUser() == null) {
-                    continue;
-                }
-                if (EarningUnlock.isOpen(earning.getLockedOpensAt(), booking, now)) {
-                    earning.setUnlockNotified(true);
-                    partnerEarningRepository.save(earning);
-                    String amount = formatAmount(earning.getLockedAmount());
-                    String title = "Earning unlocked";
-                    String body = "Rs. " + amount + " has moved from Locked to Available balance.";
-                    notifySafely(earning.getPartnerUser().getId(),
-                            "EARNING_UNLOCKED", title, body, "EARNING", earning.getId());
+                if (handlePartnerUnlock(earning, now)) {
                     sent++;
                 }
             }
@@ -185,24 +186,7 @@ public class InAppNotificationService {
         }
         try {
             for (ReferralEarning earning : referralEarningRepository.findUnnotified()) {
-                if (earning.isCancelled() || earning.getEarnerUser() == null) {
-                    continue;
-                }
-                if (earning.isAvailableAt(now)) {
-                    earning.setUnlockNotified(true);
-                    referralEarningRepository.save(earning);
-                    String amount = formatAmount(earning.getAmount());
-                    String propName = earning.getProperty() != null
-                            ? (earning.getProperty().getOriginalPropertyName() != null
-                                && !earning.getProperty().getOriginalPropertyName().isBlank()
-                                    ? earning.getProperty().getOriginalPropertyName()
-                                    : earning.getProperty().getTitle())
-                            : "a booking";
-                    String title = "Earning unlocked";
-                    String body = "Rs. " + amount + " from " + propName
-                            + " has moved from Locked to Available balance.";
-                    notifySafely(earning.getEarnerUser().getId(),
-                            "EARNING_UNLOCKED", title, body, "EARNING", earning.getId());
+                if (handleReferralUnlock(earning, now)) {
                     sent++;
                 }
             }
@@ -220,48 +204,142 @@ public class InAppNotificationService {
         }
         Instant now = Instant.now(clock);
         try {
-            partnerEarningRepository.findByBookingId(bookingId).ifPresent(earning -> {
-                if (!earning.isUnlockNotified()
-                        && earning.getPartnerUser() != null
-                        && EarningUnlock.isOpen(earning.getLockedOpensAt(), earning.getBooking(), now)) {
-                    earning.setUnlockNotified(true);
-                    partnerEarningRepository.save(earning);
-                    String amount = formatAmount(earning.getLockedAmount());
-                    notifySafely(earning.getPartnerUser().getId(),
-                            "EARNING_UNLOCKED",
-                            "Earning unlocked",
-                            "Rs. " + amount + " has moved from Locked to Available balance.",
-                            "EARNING",
-                            earning.getId());
-                }
-            });
+            partnerEarningRepository.findByBookingId(bookingId)
+                    .ifPresent(earning -> handlePartnerUnlock(earning, now));
             for (ReferralEarning earning : referralEarningRepository.findByBookingId(bookingId)) {
-                if (!earning.isUnlockNotified()
-                        && !earning.isCancelled()
-                        && earning.getEarnerUser() != null
-                        && earning.isAvailableAt(now)) {
-                    earning.setUnlockNotified(true);
-                    referralEarningRepository.save(earning);
-                    String amount = formatAmount(earning.getAmount());
-                    String propName = earning.getProperty() != null
-                            ? (earning.getProperty().getOriginalPropertyName() != null
-                                && !earning.getProperty().getOriginalPropertyName().isBlank()
-                                    ? earning.getProperty().getOriginalPropertyName()
-                                    : earning.getProperty().getTitle())
-                            : "a booking";
-                    notifySafely(earning.getEarnerUser().getId(),
-                            "EARNING_UNLOCKED",
-                            "Earning unlocked",
-                            "Rs. " + amount + " from " + propName
-                                    + " has moved from Locked to Available balance.",
-                            "EARNING",
-                            earning.getId());
-                }
+                handleReferralUnlock(earning, now);
             }
         } catch (Exception ex) {
             log.error("Failed unlock notification check for bookingId={} ({})",
                     bookingId, ex.getClass().getSimpleName());
         }
+    }
+
+    private boolean handlePartnerUnlock(PartnerEarning earning, Instant now) {
+        if (earning == null || earning.isUnlockNotified()) {
+            return false;
+        }
+        Booking booking = earning.getBooking();
+        User partnerUser = earning.getPartnerUser();
+        if (booking == null || partnerUser == null
+                || isIneligibleBooking(booking)
+                || earning.getLockedAmount() == null
+                || earning.getLockedAmount().signum() <= 0) {
+            return false;
+        }
+        // Only the actual property owner receives PartnerEarning unlock alerts.
+        Property property = booking.getProperty();
+        if (property != null && property.getOwnerUser() != null
+                && !property.getOwnerUser().getId().equals(partnerUser.getId())) {
+            log.warn("Skipped mismatched partner unlock notification earningId={} bookingId={}",
+                    earning.getId(), booking.getId());
+            return false;
+        }
+        if (!EarningUnlock.isOpen(earning.getLockedOpensAt(), booking, now)) {
+            return false;
+        }
+        if (partnerEarningRepository.claimUnlockNotification(earning.getId()) == 0) {
+            return false;
+        }
+        earning.setUnlockNotified(true);
+        String amount = formatAmount(earning.getLockedAmount());
+        String propLabel = property != null && property.getTitle() != null && !property.getTitle().isBlank()
+                ? property.getTitle()
+                : null;
+        String body = propLabel != null
+                ? "Rs. " + amount + " from " + propLabel + " has moved from Locked to Available balance."
+                : "Rs. " + amount + " has moved from Locked to Available balance.";
+        notifySafely(partnerUser.getId(),
+                "EARNING_UNLOCKED", "Earning unlocked", body, "EARNING", earning.getId());
+        return true;
+    }
+
+    private boolean handleReferralUnlock(ReferralEarning earning, Instant now) {
+        if (earning == null || earning.isUnlockNotified()) {
+            return false;
+        }
+        Booking booking = earning.getBooking();
+        User earner = earning.getEarnerUser();
+        if (booking == null || earner == null
+                || earning.isCancelled()
+                || isIneligibleBooking(booking)
+                || earning.getAmount() == null
+                || earning.getAmount().signum() <= 0) {
+            return false;
+        }
+        if (!isAuthorizedReferralRecipient(earning, earner)) {
+            log.warn("Skipped mismatched referral unlock notification earningId={} source={}",
+                    earning.getId(), earning.getSourceType());
+            return false;
+        }
+        if (!earning.isAvailableAt(now)) {
+            return false;
+        }
+        if (referralEarningRepository.claimUnlockNotification(earning.getId()) == 0) {
+            return false;
+        }
+        earning.setUnlockNotified(true);
+        String amount = formatAmount(earning.getAmount());
+        // Privacy rule: ONLY the verified LISTING referrer of a property may see its
+        // originalPropertyName. REFERRAL and CREATOR_COUPON earners ALWAYS see the
+        // public code title (never the original property name).
+        String propName = propertyLabelFor(earning.getProperty(), earning.getSourceType());
+        String body = "Rs. " + amount + " from " + propName
+                + " has moved from Locked to Available balance.";
+        notifySafely(earner.getId(),
+                "EARNING_UNLOCKED", "Earning unlocked", body, "EARNING", earning.getId());
+        return true;
+    }
+
+    private boolean isAuthorizedReferralRecipient(ReferralEarning earning, User earner) {
+        ReferralEarningSource source = earning.getSourceType();
+        if (source == ReferralEarningSource.LISTING) {
+            Property property = earning.getProperty();
+            if (property == null) {
+                return false;
+            }
+            User listedBy = property.getListingReferrerUser();
+            if (listedBy != null) {
+                return listedBy.getId().equals(earner.getId());
+            }
+            // Phone-only fallback when listingReferrerUser link was not attached yet.
+            String propPhone = MobileAuthService.normalizePhoneSafe(property.getListingReferrerPhone());
+            String earnerPhone = MobileAuthService.normalizePhoneSafe(earner.getPhone());
+            return propPhone != null && propPhone.equals(earnerPhone);
+        }
+        if (source == ReferralEarningSource.CREATOR_COUPON) {
+            CreatorCoupon coupon = earning.getCoupon();
+            if (coupon == null) {
+                return false;
+            }
+            if (coupon.getCreatorUser() != null) {
+                return coupon.getCreatorUser().getId().equals(earner.getId());
+            }
+            String couponPhone = MobileAuthService.normalizePhoneSafe(coupon.getCreatorPhone());
+            String earnerPhone = MobileAuthService.normalizePhoneSafe(earner.getPhone());
+            return couponPhone != null && couponPhone.equals(earnerPhone);
+        }
+        return true;
+    }
+
+    private static String propertyLabelFor(Property property, ReferralEarningSource source) {
+        if (property == null) {
+            return "a booking";
+        }
+        if (source == ReferralEarningSource.LISTING
+                && property.getOriginalPropertyName() != null
+                && !property.getOriginalPropertyName().isBlank()) {
+            return property.getOriginalPropertyName();
+        }
+        return property.getTitle() != null && !property.getTitle().isBlank()
+                ? property.getTitle()
+                : "a booking";
+    }
+
+    private static boolean isIneligibleBooking(Booking booking) {
+        return booking.getStatus() == BookingStatus.CANCELLED
+                || booking.getPaymentStatus() == PaymentStatus.REFUNDED
+                || booking.getPaymentStatus() == PaymentStatus.UNPAID;
     }
 
     static String formatAmount(BigDecimal amount) {

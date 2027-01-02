@@ -18,9 +18,18 @@ public record ReservationQuoteRequest(
 
         /** Optional: old website calls without guests keep the base price. */
         @Positive(message = "Guests must be positive")
-        Integer guests
+        Integer guests,
+
+        /** Optional creator coupon code. */
+        String couponCode,
+        String customerPhone,
+        String customerEmail
 ) {
     public ReservationQuoteRequest(String propertyId, LocalDate checkInDate, LocalDate checkOutDate) {
-        this(propertyId, checkInDate, checkOutDate, null);
+        this(propertyId, checkInDate, checkOutDate, null, null, null, null);
+    }
+
+    public ReservationQuoteRequest(String propertyId, LocalDate checkInDate, LocalDate checkOutDate, Integer guests) {
+        this(propertyId, checkInDate, checkOutDate, guests, null, null, null);
     }
 }

@@ -18,6 +18,9 @@ public interface InAppNotificationRepository extends JpaRepository<InAppNotifica
 
     long countByUser_IdAndReadFalse(String userId);
 
+    boolean existsByUser_IdAndTypeAndTargetTypeAndTargetId(
+            String userId, String type, String targetType, String targetId);
+
     @Modifying
     @Query("update InAppNotification n set n.read = true, n.readAt = :readAt, n.modifiedAt = :readAt "
             + "where n.user.id = :userId and n.read = false")

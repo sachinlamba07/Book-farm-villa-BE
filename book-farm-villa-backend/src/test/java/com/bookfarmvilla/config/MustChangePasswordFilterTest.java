@@ -48,6 +48,8 @@ class MustChangePasswordFilterTest {
                 {"PUT", "/api/mobile/partner/payout-details"},
                 {"POST", "/api/mobile/partner/payouts"},
                 {"GET", "/api/mobile/listing-partner/properties"},
+                {"GET", "/api/mobile/promo-partner/earnings"},
+                {"GET", "/api/mobile/promo-partner/booking-history"},
                 {"GET", "/api/mobile/notifications"}
         }) {
             MockHttpServletRequest req = new MockHttpServletRequest(call[0], call[1]);
@@ -70,6 +72,9 @@ class MustChangePasswordFilterTest {
         for (String[] call : new String[][]{
                 {"GET", "/api/mobile/listing-partner/profile"},
                 {"POST", "/api/mobile/listing-partner/change-password"},
+                {"GET", "/api/mobile/promo-partner/profile"},
+                {"POST", "/api/mobile/promo-partner/change-password"},
+                {"POST", "/api/public/coupons/validate"},
                 {"GET", "/api/public/listing-partner/police-verification-letter.pdf"},
                 {"POST", "/api/auth/login"},
                 {"POST", "/api/auth/listing-partner/forgot-password"}

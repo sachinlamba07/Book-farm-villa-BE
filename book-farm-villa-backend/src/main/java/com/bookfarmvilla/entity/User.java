@@ -119,4 +119,16 @@ public class User extends BaseEntity {
     /** Admin user id who issued the temporary password; kept for audit trail. */
     @Column(name = "temp_password_issued_by_user_id", length = 36)
     private String tempPasswordIssuedByUserId;
+
+    /**
+     * Enables the Promo Partner (Content Creator coupon 2%) section for this
+     * user — allows a LISTING_PARTNER (or standalone PROMO_PARTNER) to hold
+     * both sections without changing existing role-gated endpoints.
+     */
+    @Column(name = "promo_partner_enabled", nullable = false)
+    private boolean promoPartnerEnabled = false;
+
+    public boolean hasPromoPartnerAccess() {
+        return role == Role.PROMO_PARTNER || promoPartnerEnabled;
+    }
 }

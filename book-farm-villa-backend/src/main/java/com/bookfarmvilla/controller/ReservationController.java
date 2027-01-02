@@ -31,7 +31,10 @@ public class ReservationController {
                 request.propertyId(),
                 request.checkInDate(),
                 request.checkOutDate(),
-                request.guests()
+                request.guests(),
+                request.couponCode(),
+                request.customerPhone(),
+                request.customerEmail()
         ));
     }
 

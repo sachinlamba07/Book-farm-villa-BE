@@ -24,7 +24,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.Optional;
 
@@ -114,14 +116,16 @@ class ReservationServicePeakPricingTest {
         ArgumentCaptor<List<BookingPriceNight>> nightsCaptor = ArgumentCaptor.forClass(List.class);
 
         // ReservationRequest has no client-supplied total/advance field, so the server
-        // MUST calculate Fri 1 Jan + Sat 2 Jan + Sun 3 Jan 2027 = 28,800, advance = 8,600.
+        // MUST calculate next Fri + Sat + Sun = 8,000 + 10,400 + 10,400 = 28,800, advance = 8,600.
+        LocalDate friday = PeakPricingService.todayIst()
+                .with(TemporalAdjusters.nextOrSame(DayOfWeek.FRIDAY));
         ReservationResponse res = reservationService.submit(new ReservationRequest(
                 "prop-a",
                 "Test Guest",
                 "9876543210",
                 "UTR999888777",
-                LocalDate.of(2027, 1, 1),
-                LocalDate.of(2027, 1, 4)
+                friday,
+                friday.plusDays(3)
         ));
 
         assertEquals(0, new BigDecimal("8600").compareTo(res.advanceAmount()));

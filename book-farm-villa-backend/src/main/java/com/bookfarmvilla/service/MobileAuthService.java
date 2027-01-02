@@ -187,7 +187,8 @@ public class MobileAuthService {
         // same mobile must work even while that account is WAITING.
         String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
         return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole(), user.getPhone(),
-                ListingPartnerService.profilePhotoDataUri(user), user.isMustChangePassword());
+                ListingPartnerService.profilePhotoDataUri(user), user.isMustChangePassword(),
+                AuthResponse.resolveRoles(user.getRole(), user.isPromoPartnerEnabled()));
     }
 
     private User createMobileUser(String phone, MobileOtpVerifyRequest request) {

@@ -133,6 +133,10 @@ public class Booking extends BaseEntity {
     @Column(name = "transaction_reference", length = 120)
     private String transactionReference;
 
+    /** Optional coupon code applied on this booking (authoritative link is coupon_redemptions). */
+    @Column(name = "coupon_code", length = 30)
+    private String couponCode;
+
     @Column(name = "notes", length = 2000)
     private String notes;
 

@@ -2,20 +2,29 @@ package com.bookfarmvilla.service;
 
 import com.bookfarmvilla.dto.request.BookingRequest;
 import com.bookfarmvilla.dto.request.ReservationRequest;
+import com.bookfarmvilla.dto.request.PublicCouponValidateRequest;
 import com.bookfarmvilla.dto.response.BookingResponse;
 import com.bookfarmvilla.dto.response.PeakPricingQuoteResponse;
+import com.bookfarmvilla.dto.response.PublicCouponValidateResponse;
 import com.bookfarmvilla.dto.response.ReservationQuoteResponse;
 import com.bookfarmvilla.dto.response.ReservationResponse;
+import com.bookfarmvilla.entity.Booking;
+import com.bookfarmvilla.entity.CreatorCoupon;
 import com.bookfarmvilla.entity.Property;
+import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.entity.enums.PaymentStatus;
+import com.bookfarmvilla.entity.enums.Role;
 import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.exception.DuplicateResourceException;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.repository.BookingRepository;
 import com.bookfarmvilla.repository.PropertyRepository;
+import com.bookfarmvilla.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +32,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class ReservationService {
@@ -34,6 +44,20 @@ public class ReservationService {
     private final PeakPricingService peakPricingService;
     private final String upiVpa;
     private final String payeeName;
+    private PromoPartnerService promoPartnerService;
+    private UserRepository userRepository;
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired(required = false)
+    void setPromoDependencies(
+            PromoPartnerService promoPartnerService,
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder
+    ) {
+        this.promoPartnerService = promoPartnerService;
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+    }
 
     public ReservationService(
             PropertyRepository propertyRepository,
@@ -69,6 +93,19 @@ public class ReservationService {
             LocalDate checkOutDate,
             Integer guests
     ) {
+        return quote(propertyId, checkInDate, checkOutDate, guests, null, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public ReservationQuoteResponse quote(
+            String propertyId,
+            LocalDate checkInDate,
+            LocalDate checkOutDate,
+            Integer guests,
+            String couponCode,
+            String customerPhone,
+            String customerEmail
+    ) {
         Property property = getActiveProperty(propertyId);
         validateDateRange(checkInDate, checkOutDate);
         // Booked or partner-blocked dates cannot be quoted on the website
@@ -82,6 +119,36 @@ public class ReservationService {
         validateGuests(property, guests);
 
         PeakPricingQuoteResponse pricing = peakPricingService.buildQuote(property, checkInDate, checkOutDate);
+        BigDecimal discount = BigDecimal.ZERO;
+        BigDecimal grandTotal = pricing.grandTotal();
+        BigDecimal advance = pricing.advanceAmount();
+        BigDecimal balance = pricing.balanceAmount();
+        String appliedCode = null;
+        boolean couponApplied = false;
+        String couponMessage = null;
+
+        if (couponCode != null && !couponCode.isBlank() && promoPartnerService != null) {
+            PublicCouponValidateResponse validated = promoPartnerService.validatePublicCoupon(
+                    new PublicCouponValidateRequest(
+                            couponCode,
+                            property.getId(),
+                            checkInDate,
+                            checkOutDate,
+                            guests,
+                            pricing.grandTotal(),
+                            BigDecimal.ZERO,
+                            customerPhone,
+                            customerEmail));
+            couponApplied = validated.valid();
+            couponMessage = validated.message();
+            if (validated.valid()) {
+                appliedCode = validated.code();
+                discount = validated.discountAmount();
+                grandTotal = validated.totalAfterDiscount();
+                advance = validated.advanceAmount();
+                balance = validated.balanceAmount();
+            }
+        }
 
         return new ReservationQuoteResponse(
                 property.getId(),
@@ -91,8 +158,8 @@ public class ReservationService {
                 pricing.grandTotal(),
                 0,
                 BigDecimal.ZERO,
-                pricing.grandTotal(),
-                pricing.advanceAmount(),
+                grandTotal,
+                advance,
                 pricing.numberOfNights(),
                 upiVpa,
                 payeeName,
@@ -101,21 +168,26 @@ public class ReservationService {
                 pricing.numberOfNights(),
                 pricing.baseTotal(),
                 pricing.peakUpliftTotal(),
-                pricing.grandTotal(),
-                pricing.balanceAmount(),
+                grandTotal,
+                balance,
                 pricing.advancePercentage(),
                 pricing.advanceRounding(),
                 pricing.effectiveWeekendPercentage(),
                 pricing.checkInTime(),
                 pricing.checkOutTime(),
-                pricing.nights()
+                pricing.nights(),
+                discount,
+                appliedCode,
+                couponApplied,
+                couponMessage
         );
     }
 
     /**
      * Creates a direct UPI reservation. Always recalculates the peak pricing quote
-     * server-side from propertyId + dates (never trusts any client-supplied total or advance)
-     * and persists the immutable pricing snapshot with the booking.
+     * and any creator coupon discount strictly server-side (never trusts any
+     * client-supplied total, advance, or discount) and persists the immutable
+     * pricing snapshot with the booking.
      */
     @Transactional
     public ReservationResponse submit(ReservationRequest request) {
@@ -133,11 +205,38 @@ public class ReservationService {
         PeakPricingQuoteResponse pricing = peakPricingService.buildQuote(
                 property, request.checkInDate(), request.checkOutDate());
 
+        BigDecimal serverDiscount = BigDecimal.ZERO;
+        BigDecimal finalGrandTotal = pricing.grandTotal();
+        BigDecimal finalAdvance = pricing.advanceAmount();
+        CreatorCoupon appliedCoupon = null;
+        User customerUser = null;
+        String customerEmail = request.customerEmail() == null || request.customerEmail().isBlank()
+                ? null : request.customerEmail().trim().toLowerCase();
+
+        if (request.couponCode() != null && !request.couponCode().isBlank() && promoPartnerService != null) {
+            String normalizedPhone = MobileAuthService.normalizePhoneSafe(request.customerPhone());
+            if (normalizedPhone == null) {
+                throw new BadRequestException("Enter a valid phone number to apply a coupon.");
+            }
+            customerUser = findOrCreateGuestCustomer(request.customerName().trim(), normalizedPhone);
+            appliedCoupon = promoPartnerService.lockAndValidateForBooking(
+                    request.couponCode(),
+                    pricing.grandTotal(),
+                    customerUser,
+                    normalizedPhone,
+                    customerEmail);
+            serverDiscount = PromoPartnerService.computeApplicableDiscount(
+                    appliedCoupon.getDiscountAmount(), pricing.grandTotal());
+            finalGrandTotal = pricing.grandTotal().subtract(serverDiscount).max(BigDecimal.ZERO);
+            finalAdvance = peakPricingService.calculateAdvanceAmount(
+                    finalGrandTotal, pricing.advancePercentage(), pricing.advanceRounding());
+        }
+
         BookingRequest bookingRequest = new BookingRequest(
                 null,
                 request.customerName().trim(),
                 request.customerPhone().trim(),
-                null,
+                customerEmail,
                 property.getId(),
                 property.getType(),
                 PeakPricingService.todayIst(),
@@ -149,11 +248,11 @@ public class ReservationService {
                 null,
                 null,
                 List.of(),
-                pricing.grandTotal(),
-                pricing.advanceAmount(),
+                finalGrandTotal,
+                finalAdvance,
                 BigDecimal.ZERO,
                 BigDecimal.ZERO,
-                BigDecimal.ZERO,
+                serverDiscount,
                 BigDecimal.ZERO,
                 "UPI",
                 transactionReference,
@@ -162,15 +261,40 @@ public class ReservationService {
                 PaymentStatus.UNPAID
         );
 
-        BookingResponse booking = bookingService.createWithPricingSnapshot(bookingRequest, pricing);
+        BookingResponse booking;
+        if (appliedCoupon != null) {
+            booking = bookingService.createWithPricingSnapshot(
+                    bookingRequest, pricing, appliedCoupon.getCode(), customerUser, serverDiscount, finalAdvance);
+            Booking bookingEntity = bookingRepository.findById(booking.id())
+                    .orElseThrow(() -> ResourceNotFoundException.of("Booking", booking.id()));
+            promoPartnerService.recordBookingRedemption(
+                    appliedCoupon, bookingEntity, customerUser,
+                    request.customerPhone(), customerEmail, serverDiscount);
+        } else {
+            booking = bookingService.createWithPricingSnapshot(bookingRequest, pricing);
+        }
         return new ReservationResponse(
                 booking.id(),
                 booking.bookingNumber(),
-                pricing.advanceAmount(),
+                finalAdvance,
                 booking.status(),
                 booking.paymentStatus(),
                 "UTR submitted. Admin will verify the bank credit and confirm the payment."
         );
+    }
+
+    private User findOrCreateGuestCustomer(String name, String normalizedPhone) {
+        return userRepository.findFirstByPhoneInOrderByCreatedAtAsc(List.of(
+                        normalizedPhone, "+91" + normalizedPhone, "91" + normalizedPhone))
+                .orElseGet(() -> {
+                    User guest = new User();
+                    guest.setName(name.isBlank() ? "Guest" : name);
+                    guest.setEmail(normalizedPhone + "@mobile.bookfarmvilla.local");
+                    guest.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
+                    guest.setPhone(normalizedPhone);
+                    guest.setRole(Role.GUEST);
+                    return userRepository.save(guest);
+                });
     }
 
     private void validateGuests(Property property, Integer guests) {

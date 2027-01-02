@@ -10,5 +10,7 @@ public enum Role {
     STAFF,
     ADMIN,
     /** BFV Listing Partner app account, created by admin only (email + password login). */
-    LISTING_PARTNER
+    LISTING_PARTNER,
+    /** Promo Partner / Content Creator coupon account, created by Super Admin only (email + temp password login). */
+    PROMO_PARTNER
 }

@@ -90,7 +90,8 @@ public class AuthService {
         }
 
         boolean listingNotApproved = user.getRole() == Role.LISTING_PARTNER
-                && !"APPROVED".equals(user.getListingApprovalStatus());
+                && !"APPROVED".equals(user.getListingApprovalStatus())
+                && !user.isPromoPartnerEnabled();
         if (user.isAccountClosed() && !listingNotApproved) {
             throw new AccountLockedException(
                     "This account is closed. Please contact BookFarmVilla support.");
@@ -105,8 +106,12 @@ public class AuthService {
             throw new BadCredentialsException("Invalid email or password");
         }
 
+        // Only block login for pure WAITING/REJECTED LISTING_PARTNER accounts.
+        // Dual-role users with Promo Partner access may still log in to use Promo
+        // Partner; Listing Partner endpoints stay gated by requireActiveListingPartner.
         if (user.getRole() == Role.LISTING_PARTNER
-                && !"APPROVED".equals(user.getListingApprovalStatus())) {
+                && !"APPROVED".equals(user.getListingApprovalStatus())
+                && !user.isPromoPartnerEnabled()) {
             throw new AccountLockedException("REJECTED".equals(user.getListingApprovalStatus())
                     ? "Your account was not approved. Please contact BookFarmVilla support."
                     : "Your account is waiting for approval. Please wait for the BookFarmVilla team to approve it.");
@@ -128,7 +133,15 @@ public class AuthService {
 
     private AuthResponse buildAuthResponse(User user) {
         String token = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
-        return new AuthResponse(token, user.getId(), user.getName(), user.getEmail(), user.getRole(), user.getPhone(),
-                ListingPartnerService.profilePhotoDataUri(user), user.isMustChangePassword());
+        return new AuthResponse(
+                token,
+                user.getId(),
+                user.getName(),
+                user.getEmail(),
+                user.getRole(),
+                user.getPhone(),
+                ListingPartnerService.profilePhotoDataUri(user),
+                user.isMustChangePassword(),
+                AuthResponse.resolveRoles(user.getRole(), user.isPromoPartnerEnabled()));
     }
 }
