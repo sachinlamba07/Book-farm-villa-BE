@@ -11,12 +11,15 @@ import com.bookfarmvilla.entity.PartnerEarning;
 import com.bookfarmvilla.entity.PayoutDetails;
 import com.bookfarmvilla.entity.PayoutRequest;
 import com.bookfarmvilla.entity.Property;
+import com.bookfarmvilla.entity.ReferralEarning;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.PayoutMethod;
+import com.bookfarmvilla.entity.enums.PayoutSource;
 import com.bookfarmvilla.entity.enums.PayoutStatus;
 import com.bookfarmvilla.entity.enums.PropertyType;
+import com.bookfarmvilla.entity.enums.ReferralEarningSource;
 import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.repository.PartnerEarningRepository;
 import com.bookfarmvilla.repository.PayoutDetailsRepository;
@@ -213,19 +216,22 @@ class PartnerMoneyServiceTest {
     void payoutRequestWithinAvailableBalanceSnapshotsMaskedDetails() {
         when(userRepository.findByIdForUpdate(PARTNER_ID)).thenReturn(Optional.of(partner()));
         when(payoutDetailsRepository.findByUserId(PARTNER_ID)).thenReturn(Optional.of(bankDetails()));
-        when(earningRepository.findByPartnerUserId(PARTNER_ID)).thenReturn(List.of(earning()));
+        when(referralEarningRepository.findByEarnerUserId(PARTNER_ID))
+                .thenReturn(List.of(unlockedReferral(ReferralEarningSource.LISTING, "2000")));
         when(payoutRepository.findByUserId(PARTNER_ID)).thenReturn(List.of());
         when(payoutRepository.save(any(PayoutRequest.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         PartnerPayoutResponse response = service.requestPayout(
-                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("1500")));
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("1500"), "LISTING"));
 
         assertMoney("1500", response.amount());
         assertEquals(PayoutStatus.REQUESTED, response.status());
+        assertEquals(PayoutSource.LISTING, response.source());
         assertEquals("****9012", response.maskedAccountNumber());
         ArgumentCaptor<PayoutRequest> captor = ArgumentCaptor.forClass(PayoutRequest.class);
         verify(payoutRepository).save(captor.capture());
+        assertEquals(PayoutSource.LISTING, captor.getValue().getSource());
         assertEquals("123456789012", captor.getValue().getAccountNumber());
         assertEquals("HDFC0001234", captor.getValue().getIfsc());
     }
@@ -234,12 +240,12 @@ class PartnerMoneyServiceTest {
     void payoutOverdrawIsRejected() {
         when(userRepository.findByIdForUpdate(PARTNER_ID)).thenReturn(Optional.of(partner()));
         when(payoutDetailsRepository.findByUserId(PARTNER_ID)).thenReturn(Optional.of(bankDetails()));
-        // Available is the unlocked 2000 withdrawal share; locked 1000 is not available.
-        when(earningRepository.findByPartnerUserId(PARTNER_ID)).thenReturn(List.of(earning()));
+        when(referralEarningRepository.findByEarnerUserId(PARTNER_ID))
+                .thenReturn(List.of(unlockedReferral(ReferralEarningSource.LISTING, "2000")));
         when(payoutRepository.findByUserId(PARTNER_ID)).thenReturn(List.of());
 
         assertThrows(BadRequestException.class, () -> service.requestPayout(
-                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("2000.01"))));
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("2000.01"), "LISTING")));
         verify(payoutRepository, never()).save(any());
     }
 
@@ -249,8 +255,106 @@ class PartnerMoneyServiceTest {
         when(payoutDetailsRepository.findByUserId(PARTNER_ID)).thenReturn(Optional.empty());
 
         assertThrows(BadRequestException.class, () -> service.requestPayout(
-                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("100"))));
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("100"), "LISTING")));
         verify(payoutRepository, never()).save(any());
+    }
+
+    @Test
+    void payoutWithMissingOrInvalidSourceIsRejectedWithoutSaving() {
+        assertThrows(BadRequestException.class, () -> service.requestPayout(
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("100"), null)));
+        assertThrows(BadRequestException.class, () -> service.requestPayout(
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("100"), "   ")));
+        assertThrows(BadRequestException.class, () -> service.requestPayout(
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("100"), "OWNER")));
+        verify(payoutRepository, never()).save(any());
+    }
+
+    @Test
+    void promoAndListingBalancesRemainStrictlyIsolatedForDualRoleUser() {
+        ReferralEarning listing = unlockedReferral(ReferralEarningSource.LISTING, "500");
+        ReferralEarning promo = unlockedReferral(ReferralEarningSource.CREATOR_COUPON, "1000");
+
+        when(userRepository.findByIdForUpdate(PARTNER_ID)).thenReturn(Optional.of(partner()));
+        when(payoutDetailsRepository.findByUserId(PARTNER_ID)).thenReturn(Optional.of(bankDetails()));
+        when(referralEarningRepository.findByEarnerUserId(PARTNER_ID))
+                .thenReturn(List.of(listing, promo));
+
+        // Existing PROMO payout of 400 leaves PROMO=600 and LISTING untouched at 500
+        PayoutRequest existingPromo = payoutRequest(PayoutStatus.PAID, PayoutSource.PROMO, "400");
+        when(payoutRepository.findByUserId(PARTNER_ID)).thenReturn(List.of(existingPromo));
+        when(payoutRepository.save(any(PayoutRequest.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // Cannot borrow PROMO funds for a LISTING payout
+        assertThrows(BadRequestException.class, () -> service.requestPayout(
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("500.01"), "LISTING")));
+        // Cannot borrow LISTING funds for a PROMO payout
+        assertThrows(BadRequestException.class, () -> service.requestPayout(
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("600.01"), "PROMO")));
+
+        // Valid PROMO payout saves source=PROMO
+        PartnerPayoutResponse promoResp = service.requestPayout(
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("600"), "PROMO"));
+        assertEquals(PayoutSource.PROMO, promoResp.source());
+        assertMoney("600", promoResp.amount());
+
+        // LISTING balance is still strictly 500 (never reduced by PROMO payouts)
+        assertMoney("500", service.availableForSource(PARTNER_ID, PayoutSource.LISTING, NOW));
+    }
+
+    @Test
+    void adminAndPartnerFiltersSupportSourceAndPreserveLegacyNullSource() {
+        Pageable pageable = PageRequest.of(0, 20);
+        PayoutRequest legacy = payoutRequest(PayoutStatus.REQUESTED, null, "300");
+        PayoutRequest promoReq = payoutRequest(PayoutStatus.REQUESTED, PayoutSource.PROMO, "500");
+
+        when(payoutRepository.findByStatusAndSourceForAdmin(
+                PayoutStatus.REQUESTED, PayoutSource.PROMO, pageable))
+                .thenReturn(new PageImpl<>(List.of(promoReq)));
+        when(payoutRepository.findAllForAdmin(pageable))
+                .thenReturn(new PageImpl<>(List.of(legacy, promoReq)));
+        when(payoutRepository.findByUserIdAndSource(PARTNER_ID, PayoutSource.PROMO, pageable))
+                .thenReturn(new PageImpl<>(List.of(promoReq)));
+
+        var adminFiltered = service.listPayoutsForAdmin(PayoutStatus.REQUESTED, PayoutSource.PROMO, pageable);
+        assertEquals(1, adminFiltered.content().size());
+        assertEquals(PayoutSource.PROMO, adminFiltered.content().get(0).source());
+
+        var adminAll = service.listPayoutsForAdmin(null, null, pageable);
+        assertEquals(2, adminAll.content().size());
+        assertEquals(null, adminAll.content().get(0).source());
+        assertEquals(PayoutSource.PROMO, adminAll.content().get(1).source());
+
+        var partnerFiltered = service.listOwnPayouts(PARTNER_ID, PayoutSource.PROMO, pageable);
+        assertEquals(1, partnerFiltered.content().size());
+        assertEquals(PayoutSource.PROMO, partnerFiltered.content().get(0).source());
+    }
+
+    private ReferralEarning unlockedReferral(ReferralEarningSource sourceType, String amount) {
+        Booking b = new Booking();
+        b.setId("b-" + sourceType.name());
+        b.setStatus(BookingStatus.COMPLETED);
+        b.setPaymentStatus(PaymentStatus.PAID);
+        b.setPartnerCheckoutAt(NOW.minusSeconds(3600));
+        ReferralEarning earning = new ReferralEarning();
+        earning.setBooking(b);
+        earning.setSourceType(sourceType);
+        earning.setAmount(new BigDecimal(amount));
+        earning.setAvailableAt(NOW.minusSeconds(3600));
+        return earning;
+    }
+
+    private PayoutRequest payoutRequest(PayoutStatus status, PayoutSource source, String amount) {
+        PayoutRequest payout = new PayoutRequest();
+        payout.setId("po-" + status.name() + "-" + (source == null ? "LEGACY" : source.name()));
+        payout.setUser(partner());
+        payout.setStatus(status);
+        payout.setSource(source);
+        payout.setAmount(new BigDecimal(amount));
+        payout.setMethod(PayoutMethod.UPI);
+        payout.setUpiId("creator@okhdfc");
+        return payout;
     }
 
     @Test

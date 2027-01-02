@@ -4,6 +4,7 @@ import com.bookfarmvilla.dto.request.PayoutFailedRequest;
 import com.bookfarmvilla.dto.request.PayoutPaidRequest;
 import com.bookfarmvilla.dto.response.AdminPayoutResponse;
 import com.bookfarmvilla.dto.response.PageResponse;
+import com.bookfarmvilla.entity.enums.PayoutSource;
 import com.bookfarmvilla.entity.enums.PayoutStatus;
 import com.bookfarmvilla.service.PartnerMoneyService;
 import jakarta.validation.Valid;
@@ -40,8 +41,10 @@ public class AdminPayoutController {
     @GetMapping
     public ResponseEntity<PageResponse<AdminPayoutResponse>> list(
             @RequestParam(required = false) PayoutStatus status,
+            @RequestParam(required = false) String source,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(partnerMoneyService.listPayoutsForAdmin(status, pageable));
+        PayoutSource parsedSource = PartnerMoneyService.parseOptionalSource(source);
+        return ResponseEntity.ok(partnerMoneyService.listPayoutsForAdmin(status, parsedSource, pageable));
     }
 
     @PostMapping("/{id}/paid")

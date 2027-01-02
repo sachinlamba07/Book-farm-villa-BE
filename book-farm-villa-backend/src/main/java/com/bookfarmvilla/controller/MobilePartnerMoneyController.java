@@ -6,6 +6,7 @@ import com.bookfarmvilla.dto.response.PageResponse;
 import com.bookfarmvilla.dto.response.PartnerEarningsResponse;
 import com.bookfarmvilla.dto.response.PartnerPayoutResponse;
 import com.bookfarmvilla.dto.response.PayoutDetailsResponse;
+import com.bookfarmvilla.entity.enums.PayoutSource;
 import com.bookfarmvilla.service.PartnerMoneyService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -69,7 +71,10 @@ public class MobilePartnerMoneyController {
     @GetMapping("/payouts")
     public ResponseEntity<PageResponse<PartnerPayoutResponse>> ownPayouts(
             Authentication authentication,
+            @RequestParam(required = false) String source,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(partnerMoneyService.listOwnPayouts(authentication.getName(), pageable));
+        PayoutSource parsedSource = PartnerMoneyService.parseOptionalSource(source);
+        return ResponseEntity.ok(
+                partnerMoneyService.listOwnPayouts(authentication.getName(), parsedSource, pageable));
     }
 }

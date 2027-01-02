@@ -24,6 +24,7 @@ import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.ListingStatus;
 import com.bookfarmvilla.entity.enums.PaymentStatus;
+import com.bookfarmvilla.entity.enums.PayoutSource;
 import com.bookfarmvilla.entity.enums.PayoutStatus;
 import com.bookfarmvilla.entity.enums.ReferralEarningSource;
 import com.bookfarmvilla.entity.enums.Role;
@@ -604,7 +605,7 @@ public class PromoPartnerService {
                 .collect(Collectors.toMap(e -> e.getBooking().getId(), e -> e, (a, b) -> a));
 
         BigDecimal totalPaid = payoutRequestRepository.findByUserId(userId).stream()
-                .filter(p -> p.getStatus() == PayoutStatus.PAID)
+                .filter(p -> p.getSource() == PayoutSource.PROMO && p.getStatus() == PayoutStatus.PAID)
                 .map(PayoutRequest::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
@@ -728,6 +729,9 @@ public class PromoPartnerService {
         BigDecimal totalPaid = BigDecimal.ZERO;
         BigDecimal totalPending = BigDecimal.ZERO;
         for (PayoutRequest p : payoutRequestRepository.findByUserId(userId)) {
+            if (p.getSource() != PayoutSource.PROMO) {
+                continue;
+            }
             if (p.getStatus() == PayoutStatus.PAID) {
                 totalPaid = totalPaid.add(p.getAmount());
             } else if (p.getStatus() == PayoutStatus.REQUESTED) {
@@ -735,10 +739,7 @@ public class PromoPartnerService {
             }
         }
 
-        BigDecimal overallUnlocked = computeOverallUnlocked(userId, now);
-        BigDecimal overallAvailable = overallUnlocked.subtract(totalPaid).subtract(totalPending).max(BigDecimal.ZERO);
-        BigDecimal promoAvailable = unlocked.subtract(totalPaid).subtract(totalPending).max(BigDecimal.ZERO)
-                .min(overallAvailable);
+        BigDecimal promoAvailable = unlocked.subtract(totalPaid).subtract(totalPending).max(BigDecimal.ZERO);
         BigDecimal totalEarning = locked.add(unlocked);
         BigDecimal remaining = locked.add(promoAvailable);
 

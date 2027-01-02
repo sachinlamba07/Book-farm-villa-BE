@@ -1,6 +1,7 @@
 package com.bookfarmvilla.repository;
 
 import com.bookfarmvilla.entity.PayoutRequest;
+import com.bookfarmvilla.entity.enums.PayoutSource;
 import com.bookfarmvilla.entity.enums.PayoutStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -20,6 +21,14 @@ public interface PayoutRequestRepository extends JpaRepository<PayoutRequest, St
             + "where payout.user.id = :userId order by payout.createdAt desc")
     Page<PayoutRequest> findByUserId(@Param("userId") String userId, Pageable pageable);
 
+    /** Own payout requests filtered by wallet source (LISTING / PROMO), newest first. */
+    @Query("select payout from PayoutRequest payout "
+            + "where payout.user.id = :userId and payout.source = :source order by payout.createdAt desc")
+    Page<PayoutRequest> findByUserIdAndSource(
+            @Param("userId") String userId,
+            @Param("source") PayoutSource source,
+            Pageable pageable);
+
     /** All own payout requests, for balance computation. */
     @Query("select payout from PayoutRequest payout "
             + "where payout.user.id = :userId order by payout.createdAt desc")
@@ -36,6 +45,21 @@ public interface PayoutRequestRepository extends JpaRepository<PayoutRequest, St
             countQuery = "select count(payout) from PayoutRequest payout "
                     + "where payout.status = :status")
     Page<PayoutRequest> findByStatusForAdmin(@Param("status") PayoutStatus status, Pageable pageable);
+
+    @Query(value = "select payout from PayoutRequest payout join fetch payout.user "
+            + "where payout.source = :source order by payout.createdAt desc",
+            countQuery = "select count(payout) from PayoutRequest payout "
+                    + "where payout.source = :source")
+    Page<PayoutRequest> findBySourceForAdmin(@Param("source") PayoutSource source, Pageable pageable);
+
+    @Query(value = "select payout from PayoutRequest payout join fetch payout.user "
+            + "where payout.status = :status and payout.source = :source order by payout.createdAt desc",
+            countQuery = "select count(payout) from PayoutRequest payout "
+                    + "where payout.status = :status and payout.source = :source")
+    Page<PayoutRequest> findByStatusAndSourceForAdmin(
+            @Param("status") PayoutStatus status,
+            @Param("source") PayoutSource source,
+            Pageable pageable);
 
     /** Row lock so two admins cannot process the same payout at once. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

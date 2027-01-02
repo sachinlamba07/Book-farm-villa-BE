@@ -1,6 +1,7 @@
 package com.bookfarmvilla.dto.response;
 
 import com.bookfarmvilla.entity.enums.PayoutMethod;
+import com.bookfarmvilla.entity.enums.PayoutSource;
 import com.bookfarmvilla.entity.enums.PayoutStatus;
 
 import java.math.BigDecimal;
@@ -19,6 +20,7 @@ public record PartnerPayoutResponse(
         String ifsc,
         String maskedUpiId,
         PayoutStatus status,
+        PayoutSource source,
         String remark,
         Instant processedAt,
         Instant createdAt,

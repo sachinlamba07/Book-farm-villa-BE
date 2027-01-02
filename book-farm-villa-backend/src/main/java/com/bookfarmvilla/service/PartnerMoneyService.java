@@ -17,7 +17,9 @@ import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.BookingStatus;
 import com.bookfarmvilla.entity.enums.PaymentStatus;
 import com.bookfarmvilla.entity.enums.PayoutMethod;
+import com.bookfarmvilla.entity.enums.PayoutSource;
 import com.bookfarmvilla.entity.enums.PayoutStatus;
+import com.bookfarmvilla.entity.enums.ReferralEarningSource;
 import com.bookfarmvilla.exception.BadRequestException;
 import com.bookfarmvilla.exception.ResourceNotFoundException;
 import com.bookfarmvilla.exception.UnauthorizedException;
@@ -167,18 +169,28 @@ public class PartnerMoneyService {
 
     @Transactional(readOnly = true)
     public PageResponse<PartnerPayoutResponse> listOwnPayouts(String userId, Pageable pageable) {
-        Page<PayoutRequest> page = payoutRepository.findByUserId(userId, unsorted(pageable));
+        return listOwnPayouts(userId, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<PartnerPayoutResponse> listOwnPayouts(
+            String userId, PayoutSource source, Pageable pageable) {
+        Page<PayoutRequest> page = source == null
+                ? payoutRepository.findByUserId(userId, unsorted(pageable))
+                : payoutRepository.findByUserIdAndSource(userId, source, unsorted(pageable));
         return PageResponse.from(page.map(this::toPartnerPayoutResponse));
     }
 
     /**
-     * Requests a payout from the available balance. The user row is locked
-     * first so simultaneous requests from the same partner serialize and
-     * cannot both pass the balance check (no overdraw). Destination details
-     * are snapshotted from the partner's saved payout details.
+     * Requests a payout strictly from the requested wallet source's available
+     * balance (LISTING = Listing Partner 1%, PROMO = Promo Partner / Content
+     * Creator 2%). Missing or invalid source is rejected; balances never mix.
+     * The user row is locked first so simultaneous requests serialize and
+     * cannot overdraw.
      */
     @Transactional
     public PartnerPayoutResponse requestPayout(String userId, CreatePayoutRequest request) {
+        PayoutSource source = parseRequiredSource(request.source());
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new UnauthorizedException("Authentication required"));
         BigDecimal amount = request.amount().setScale(2, RoundingMode.HALF_UP);
@@ -188,10 +200,11 @@ public class PartnerMoneyService {
         PayoutDetails details = payoutDetailsRepository.findByUserId(userId)
                 .orElseThrow(() -> new BadRequestException(
                         "Add your payout details (bank account or UPI) before requesting a payout"));
-        BigDecimal available = balance(userId, Instant.now(clock)).available();
+        BigDecimal available = availableForSource(userId, source, Instant.now(clock));
         if (amount.compareTo(available) > 0) {
+            String label = source == PayoutSource.LISTING ? "Listing Partner 1%" : "Promo Partner 2%";
             throw new BadRequestException(
-                    "Amount is more than your available balance of " + available.toPlainString());
+                    "Amount is more than your available " + label + " balance of " + available.toPlainString());
         }
 
         PayoutRequest payout = new PayoutRequest();
@@ -203,7 +216,62 @@ public class PartnerMoneyService {
         payout.setIfsc(details.getIfsc());
         payout.setUpiId(details.getUpiId());
         payout.setStatus(PayoutStatus.REQUESTED);
+        payout.setSource(source);
         return toPartnerPayoutResponse(payoutRepository.save(payout));
+    }
+
+    /**
+     * Strictly parses a required payout source (LISTING or PROMO).
+     * Never guesses a default so money cannot be deducted from the wrong bucket.
+     */
+    public static PayoutSource parseRequiredSource(String rawSource) {
+        if (rawSource == null || rawSource.isBlank()) {
+            throw new BadRequestException("Payout source is required and must be LISTING or PROMO.");
+        }
+        return parseOptionalSource(rawSource);
+    }
+
+    /** Strictly parses an optional payout source filter; null/blank returns null. */
+    public static PayoutSource parseOptionalSource(String rawSource) {
+        if (rawSource == null || rawSource.isBlank()) {
+            return null;
+        }
+        String normalized = rawSource.trim().toUpperCase();
+        if ("LISTING".equals(normalized)) {
+            return PayoutSource.LISTING;
+        }
+        if ("PROMO".equals(normalized)) {
+            return PayoutSource.PROMO;
+        }
+        throw new BadRequestException("Invalid payout source '" + rawSource.trim()
+                + "'. Allowed values are LISTING or PROMO.");
+    }
+
+    /** Available balance computed strictly for one wallet source (never mixes LISTING and PROMO). */
+    public BigDecimal availableForSource(String userId, PayoutSource source, Instant now) {
+        ReferralEarningSource earningSource = source == PayoutSource.LISTING
+                ? ReferralEarningSource.LISTING
+                : ReferralEarningSource.CREATOR_COUPON;
+        BigDecimal unlocked = BigDecimal.ZERO;
+        for (ReferralEarning earning : referralEarningRepository.findByEarnerUserId(userId)) {
+            if (earning.getSourceType() != earningSource || earning.isCancelled()) {
+                continue;
+            }
+            if (earning.isAvailableAt(now)) {
+                unlocked = unlocked.add(earning.getAmount());
+            }
+        }
+        BigDecimal deducted = BigDecimal.ZERO;
+        for (PayoutRequest payout : payoutRepository.findByUserId(userId)) {
+            if (payout.getSource() != source) {
+                continue;
+            }
+            if (payout.getStatus() == PayoutStatus.PAID
+                    || payout.getStatus() == PayoutStatus.REQUESTED) {
+                deducted = deducted.add(payout.getAmount());
+            }
+        }
+        return unlocked.subtract(deducted).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
     }
 
     @Transactional(readOnly = true)
@@ -226,9 +294,23 @@ public class PartnerMoneyService {
 
     @Transactional(readOnly = true)
     public PageResponse<AdminPayoutResponse> listPayoutsForAdmin(PayoutStatus status, Pageable pageable) {
-        Page<PayoutRequest> page = status == null
-                ? payoutRepository.findAllForAdmin(unsorted(pageable))
-                : payoutRepository.findByStatusForAdmin(status, unsorted(pageable));
+        return listPayoutsForAdmin(status, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AdminPayoutResponse> listPayoutsForAdmin(
+            PayoutStatus status, PayoutSource source, Pageable pageable) {
+        Pageable p = unsorted(pageable);
+        Page<PayoutRequest> page;
+        if (status != null && source != null) {
+            page = payoutRepository.findByStatusAndSourceForAdmin(status, source, p);
+        } else if (status != null) {
+            page = payoutRepository.findByStatusForAdmin(status, p);
+        } else if (source != null) {
+            page = payoutRepository.findBySourceForAdmin(source, p);
+        } else {
+            page = payoutRepository.findAllForAdmin(p);
+        }
         return PageResponse.from(page.map(this::toAdminPayoutResponse));
     }
 
@@ -455,6 +537,7 @@ public class PartnerMoneyService {
                 payout.getIfsc(),
                 maskUpiId(payout.getUpiId()),
                 payout.getStatus(),
+                payout.getSource(),
                 payout.getRemark(),
                 payout.getProcessedAt(),
                 payout.getCreatedAt(),
@@ -475,6 +558,7 @@ public class PartnerMoneyService {
                 payout.getIfsc(),
                 payout.getUpiId(),
                 payout.getStatus(),
+                payout.getSource(),
                 payout.getRemark(),
                 payout.getProcessedByUser() != null ? payout.getProcessedByUser().getId() : null,
                 payout.getProcessedAt(),

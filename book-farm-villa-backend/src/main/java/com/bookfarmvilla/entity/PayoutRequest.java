@@ -1,6 +1,7 @@
 package com.bookfarmvilla.entity;
 
 import com.bookfarmvilla.entity.enums.PayoutMethod;
+import com.bookfarmvilla.entity.enums.PayoutSource;
 import com.bookfarmvilla.entity.enums.PayoutStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -58,6 +59,11 @@ public class PayoutRequest extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private PayoutStatus status = PayoutStatus.REQUESTED;
+
+    /** Earning bucket this payout withdraws from (LISTING / PROMO); NULL for legacy rows. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source", length = 20)
+    private PayoutSource source;
 
     @Column(length = 1000)
     private String remark;

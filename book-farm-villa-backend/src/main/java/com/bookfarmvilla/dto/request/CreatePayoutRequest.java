@@ -13,6 +13,12 @@ import java.math.BigDecimal;
 public record CreatePayoutRequest(
         @NotNull(message = "Amount is required")
         @DecimalMin(value = "0.01", message = "Amount must be more than zero")
-        BigDecimal amount
+        BigDecimal amount,
+        /** Must be LISTING or PROMO; validated strictly in PartnerMoneyService. */
+        String source
 ) {
+    /** Backwards-compatible constructor for tests verifying missing-source rejection. */
+    public CreatePayoutRequest(BigDecimal amount) {
+        this(amount, null);
+    }
 }
