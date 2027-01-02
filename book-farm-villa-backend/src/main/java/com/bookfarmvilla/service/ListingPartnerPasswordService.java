@@ -8,6 +8,7 @@ import com.bookfarmvilla.dto.response.PasswordResetRequestResponse;
 import com.bookfarmvilla.entity.ListingPartnerPasswordResetRequest;
 import com.bookfarmvilla.entity.User;
 import com.bookfarmvilla.entity.enums.PasswordResetRequestStatus;
+import com.bookfarmvilla.entity.enums.PayoutSource;
 import com.bookfarmvilla.entity.enums.Role;
 import com.bookfarmvilla.exception.AccountLockedException;
 import com.bookfarmvilla.exception.BadRequestException;
@@ -17,10 +18,14 @@ import com.bookfarmvilla.repository.ListingPartnerPasswordResetRequestRepository
 import com.bookfarmvilla.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -56,6 +61,12 @@ public class ListingPartnerPasswordService {
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
     private final Duration tempPasswordTtl;
+    private PartnerMoneyService partnerMoneyService;
+
+    @Autowired(required = false)
+    void setPartnerMoneyService(PartnerMoneyService partnerMoneyService) {
+        this.partnerMoneyService = partnerMoneyService;
+    }
 
     public ListingPartnerPasswordService(
             UserRepository userRepository,
@@ -75,6 +86,9 @@ public class ListingPartnerPasswordService {
     @Transactional(readOnly = true)
     public ListingPartnerProfileResponse getProfile(String userId) {
         User user = requireActiveListingPartner(userId);
+        BigDecimal listingAvailable = partnerMoneyService != null
+                ? partnerMoneyService.availableForSource(userId, PayoutSource.LISTING, Instant.now(clock))
+                : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         return new ListingPartnerProfileResponse(
                 user.getName(),
                 user.getPhone(),
@@ -82,7 +96,8 @@ public class ListingPartnerPasswordService {
                 ListingPartnerService.profilePhotoDataUri(user),
                 user.getId(),
                 mapVerificationStatus(user.getListingApprovalStatus()),
-                user.isMustChangePassword());
+                user.isMustChangePassword(),
+                listingAvailable);
     }
 
     static String mapVerificationStatus(String dbStatus) {

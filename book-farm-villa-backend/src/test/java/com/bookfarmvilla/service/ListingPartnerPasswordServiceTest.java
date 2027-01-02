@@ -50,6 +50,9 @@ class ListingPartnerPasswordServiceTest {
     @Mock
     private ListingPartnerPasswordResetRequestRepository resetRequestRepository;
 
+    @Mock
+    private PartnerMoneyService partnerMoneyService;
+
     private PasswordEncoder passwordEncoder;
     private Clock clock;
     private ListingPartnerPasswordService service;
@@ -60,6 +63,7 @@ class ListingPartnerPasswordServiceTest {
         clock = Clock.fixed(Instant.parse("2026-12-31T10:00:00Z"), ZoneOffset.UTC);
         service = new ListingPartnerPasswordService(
                 userRepository, resetRequestRepository, passwordEncoder, clock, 12);
+        service.setPartnerMoneyService(partnerMoneyService);
     }
 
     @Test
@@ -69,6 +73,9 @@ class ListingPartnerPasswordServiceTest {
         partner.setListingProfilePhotoContentType("image/jpeg");
         partner.setMustChangePassword(true);
         when(userRepository.findById("lp-1")).thenReturn(Optional.of(partner));
+        when(partnerMoneyService.availableForSource(
+                "lp-1", com.bookfarmvilla.entity.enums.PayoutSource.LISTING, Instant.now(clock)))
+                .thenReturn(new java.math.BigDecimal("200.00"));
 
         ListingPartnerProfileResponse profile = service.getProfile("lp-1");
 
@@ -78,6 +85,7 @@ class ListingPartnerPasswordServiceTest {
         assertEquals("lp-1", profile.partnerId());
         assertEquals("VERIFIED", profile.verificationStatus());
         assertTrue(profile.mustChangePassword());
+        assertEquals(0, new java.math.BigDecimal("200.00").compareTo(profile.listingAvailableAmount()));
         assertNotNull(profile.profilePhoto());
         assertTrue(profile.profilePhoto().startsWith("data:image/jpeg;base64,"));
     }

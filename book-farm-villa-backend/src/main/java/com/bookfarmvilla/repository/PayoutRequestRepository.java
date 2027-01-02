@@ -29,6 +29,15 @@ public interface PayoutRequestRepository extends JpaRepository<PayoutRequest, St
             @Param("source") PayoutSource source,
             Pageable pageable);
 
+    /** Own LISTING payout requests including legacy NULL-source rows, newest first. */
+    @Query("select payout from PayoutRequest payout "
+            + "where payout.user.id = :userId "
+            + "and (payout.source = com.bookfarmvilla.entity.enums.PayoutSource.LISTING or payout.source is null) "
+            + "order by payout.createdAt desc")
+    Page<PayoutRequest> findByUserIdForListing(
+            @Param("userId") String userId,
+            Pageable pageable);
+
     /** All own payout requests, for balance computation. */
     @Query("select payout from PayoutRequest payout "
             + "where payout.user.id = :userId order by payout.createdAt desc")

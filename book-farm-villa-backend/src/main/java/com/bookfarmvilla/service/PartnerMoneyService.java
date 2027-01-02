@@ -175,9 +175,15 @@ public class PartnerMoneyService {
     @Transactional(readOnly = true)
     public PageResponse<PartnerPayoutResponse> listOwnPayouts(
             String userId, PayoutSource source, Pageable pageable) {
-        Page<PayoutRequest> page = source == null
-                ? payoutRepository.findByUserId(userId, unsorted(pageable))
-                : payoutRepository.findByUserIdAndSource(userId, source, unsorted(pageable));
+        Page<PayoutRequest> page;
+        if (source == null) {
+            page = payoutRepository.findByUserId(userId, unsorted(pageable));
+        } else if (source == PayoutSource.LISTING) {
+            // Legacy pre-V38 payouts (source IS NULL) belong to LISTING history in the app.
+            page = payoutRepository.findByUserIdForListing(userId, unsorted(pageable));
+        } else {
+            page = payoutRepository.findByUserIdAndSource(userId, source, unsorted(pageable));
+        }
         return PageResponse.from(page.map(this::toPartnerPayoutResponse));
     }
 
@@ -286,7 +292,10 @@ public class PartnerMoneyService {
         }
         BigDecimal deducted = BigDecimal.ZERO;
         for (PayoutRequest payout : payoutRepository.findByUserId(userId)) {
-            if (payout.getSource() != source) {
+            boolean matchesSource = source == PayoutSource.LISTING
+                    ? (payout.getSource() == PayoutSource.LISTING || payout.getSource() == null)
+                    : payout.getSource() == PayoutSource.PROMO;
+            if (!matchesSource) {
                 continue;
             }
             if (payout.getStatus() == PayoutStatus.PAID
@@ -551,6 +560,9 @@ public class PartnerMoneyService {
     }
 
     private PartnerPayoutResponse toPartnerPayoutResponse(PayoutRequest payout) {
+        // Legacy pre-V38 rows (source = null) represent LISTING payouts in the app;
+        // Admin DTO keeps the raw nullable source so Admin displays "Source not recorded".
+        PayoutSource effectiveSource = payout.getSource() != null ? payout.getSource() : PayoutSource.LISTING;
         return new PartnerPayoutResponse(
                 payout.getId(),
                 payout.getAmount(),
@@ -560,7 +572,7 @@ public class PartnerMoneyService {
                 payout.getIfsc(),
                 maskUpiId(payout.getUpiId()),
                 payout.getStatus(),
-                payout.getSource(),
+                effectiveSource,
                 payout.getRemark(),
                 payout.getProcessedAt(),
                 payout.getCreatedAt(),

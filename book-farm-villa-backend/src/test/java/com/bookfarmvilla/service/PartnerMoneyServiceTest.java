@@ -339,6 +339,42 @@ class PartnerMoneyServiceTest {
     }
 
     @Test
+    void legacyNullSourcePayoutCountsAsListingInAppAndBalanceButRemainsNullInAdmin() {
+        Pageable pageable = PageRequest.of(0, 50);
+        ReferralEarning listing = unlockedReferral(ReferralEarningSource.LISTING, "300");
+        PayoutRequest legacy = payoutRequest(PayoutStatus.REQUESTED, null, "100");
+        PayoutRequest promoPayout = payoutRequest(PayoutStatus.PAID, PayoutSource.PROMO, "500");
+
+        when(referralEarningRepository.findByEarnerUserId(PARTNER_ID)).thenReturn(List.of(listing));
+        when(earningRepository.findByPartnerUserId(PARTNER_ID)).thenReturn(List.of());
+        when(payoutRepository.findByUserId(PARTNER_ID)).thenReturn(List.of(legacy, promoPayout));
+        when(payoutRepository.findByUserIdForListing(PARTNER_ID, pageable))
+                .thenReturn(new PageImpl<>(List.of(legacy)));
+        when(payoutRepository.findAllForAdmin(pageable))
+                .thenReturn(new PageImpl<>(List.of(legacy)));
+
+        // Legacy null-source payout deducts from LISTING (300 - 100 = 200); PROMO payout ignored
+        assertMoney("200", service.availableForSource(PARTNER_ID, PayoutSource.LISTING, NOW));
+
+        // App payout history shows legacy payout with source=LISTING (never null)
+        var partnerListingHistory = service.listOwnPayouts(PARTNER_ID, PayoutSource.LISTING, pageable);
+        assertEquals(1, partnerListingHistory.content().size());
+        assertEquals(PayoutSource.LISTING, partnerListingHistory.content().get(0).source());
+
+        // Admin queue preserves null so UI shows "Source not recorded"
+        var adminHistory = service.listPayoutsForAdmin(null, null, pageable);
+        assertEquals(1, adminHistory.content().size());
+        assertEquals(null, adminHistory.content().get(0).source());
+
+        // Overdraw error message matches exact listingAvailableAmount
+        when(userRepository.findByIdForUpdate(PARTNER_ID)).thenReturn(Optional.of(partner()));
+        when(payoutDetailsRepository.findByUserId(PARTNER_ID)).thenReturn(Optional.of(bankDetails()));
+        BadRequestException ex = assertThrows(BadRequestException.class, () -> service.requestPayout(
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("250"), "LISTING")));
+        assertTrue(ex.getMessage().contains("200.00"));
+    }
+
+    @Test
     void adminAndPartnerFiltersSupportSourceAndPreserveLegacyNullSource() {
         Pageable pageable = PageRequest.of(0, 20);
         PayoutRequest legacy = payoutRequest(PayoutStatus.REQUESTED, null, "300");
