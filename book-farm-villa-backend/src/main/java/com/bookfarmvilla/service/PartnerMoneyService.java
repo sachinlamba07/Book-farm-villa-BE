@@ -247,12 +247,35 @@ public class PartnerMoneyService {
                 + "'. Allowed values are LISTING or PROMO.");
     }
 
-    /** Available balance computed strictly for one wallet source (never mixes LISTING and PROMO). */
+    /**
+     * Available balance computed strictly for one wallet source:
+     * - LISTING: Listing Partner 1% (ReferralEarning.LISTING) + Partner Mode
+     *   owner earnings (PartnerEarning), minus LISTING payouts.
+     * - PROMO:   Promo Partner / Content Creator 2% (ReferralEarning.CREATOR_COUPON)
+     *   ONLY, minus PROMO payouts.
+     * LISTING and PROMO NEVER mix.
+     */
     public BigDecimal availableForSource(String userId, PayoutSource source, Instant now) {
+        BigDecimal unlocked = BigDecimal.ZERO;
+        if (source == PayoutSource.LISTING) {
+            for (PartnerEarning earning : earningRepository.findByPartnerUserId(userId)) {
+                if (earning.getBooking() != null
+                        && (earning.getBooking().getStatus() == BookingStatus.CANCELLED
+                                || earning.getBooking().getPaymentStatus() == PaymentStatus.REFUNDED
+                                || earning.getBooking().getPaymentStatus() == PaymentStatus.UNPAID)) {
+                    continue;
+                }
+                if (!now.isBefore(earning.getWithdrawalOpensAt())) {
+                    unlocked = unlocked.add(earning.getWithdrawalShareAmount());
+                }
+                if (EarningUnlock.isOpen(earning.getLockedOpensAt(), earning.getBooking(), now)) {
+                    unlocked = unlocked.add(earning.getLockedAmount());
+                }
+            }
+        }
         ReferralEarningSource earningSource = source == PayoutSource.LISTING
                 ? ReferralEarningSource.LISTING
                 : ReferralEarningSource.CREATOR_COUPON;
-        BigDecimal unlocked = BigDecimal.ZERO;
         for (ReferralEarning earning : referralEarningRepository.findByEarnerUserId(userId)) {
             if (earning.getSourceType() != earningSource || earning.isCancelled()) {
                 continue;

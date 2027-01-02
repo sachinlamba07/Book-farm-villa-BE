@@ -304,6 +304,41 @@ class PartnerMoneyServiceTest {
     }
 
     @Test
+    void listingPayoutIncludesPartnerModeOwnerEarningsWithoutTouchingPromo() {
+        PartnerEarning ownerEarning = new PartnerEarning();
+        ownerEarning.setBooking(booking(new BigDecimal("500")));
+        ownerEarning.setWithdrawalShareAmount(new BigDecimal("100"));
+        ownerEarning.setLockedAmount(new BigDecimal("50"));
+        ownerEarning.setWithdrawalOpensAt(NOW.minusSeconds(3600)); // unlocked
+        ownerEarning.setLockedOpensAt(NOW.plusSeconds(86400));     // still locked
+
+        ReferralEarning listing = unlockedReferral(ReferralEarningSource.LISTING, "100");
+        ReferralEarning promo = unlockedReferral(ReferralEarningSource.CREATOR_COUPON, "500");
+
+        when(userRepository.findByIdForUpdate(PARTNER_ID)).thenReturn(Optional.of(partner()));
+        when(payoutDetailsRepository.findByUserId(PARTNER_ID)).thenReturn(Optional.of(bankDetails()));
+        when(earningRepository.findByPartnerUserId(PARTNER_ID)).thenReturn(List.of(ownerEarning));
+        when(referralEarningRepository.findByEarnerUserId(PARTNER_ID))
+                .thenReturn(List.of(listing, promo));
+        when(payoutRepository.findByUserId(PARTNER_ID)).thenReturn(List.of());
+        when(payoutRepository.save(any(PayoutRequest.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // 100 owner withdrawal + 100 listing 1% = 200; PROMO 500 stays untouched
+        assertMoney("200", service.availableForSource(PARTNER_ID, PayoutSource.LISTING, NOW));
+        assertMoney("500", service.availableForSource(PARTNER_ID, PayoutSource.PROMO, NOW));
+
+        // Cannot overdraw into PROMO
+        assertThrows(BadRequestException.class, () -> service.requestPayout(
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("200.01"), "LISTING")));
+
+        PartnerPayoutResponse resp = service.requestPayout(
+                PARTNER_ID, new CreatePayoutRequest(new BigDecimal("200"), "LISTING"));
+        assertEquals(PayoutSource.LISTING, resp.source());
+        assertMoney("200", resp.amount());
+    }
+
+    @Test
     void adminAndPartnerFiltersSupportSourceAndPreserveLegacyNullSource() {
         Pageable pageable = PageRequest.of(0, 20);
         PayoutRequest legacy = payoutRequest(PayoutStatus.REQUESTED, null, "300");
